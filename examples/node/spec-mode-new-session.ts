@@ -38,7 +38,7 @@ import {
 const tempDir = await realpath(
   await mkdtemp(join(tmpdir(), 'droid-sdk-spec-'))
 );
-const outputPath = join(tempDir, 'hello.txt');
+const outputPath = join(tempDir, 'hello.md');
 
 /** True when a tool call only writes the file that the prompt asks for. */
 function writesOnlyOutputFile(details: ToolConfirmationDetails): boolean {
@@ -115,7 +115,7 @@ try {
   try {
     // The handler cancels shell commands, so the prompt asks for a file tool.
     for await (const message of session.stream(
-      `Plan then create ${outputPath} containing "Hello from Droid". ` +
+      `Plan then create ${outputPath}, a short Markdown note titled "Hello from Droid". ` +
         'Write it with a file editing tool, not a shell command.'
     )) {
       if (message.type === DroidMessageType.Result && !message.success) {
