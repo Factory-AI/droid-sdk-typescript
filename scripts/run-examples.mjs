@@ -181,11 +181,17 @@ export const EXAMPLES = {
     timeoutSec: 420,
     checks: [
       exitZero(),
-      custom('file contains hello', (ctx) => ({
-        ok: /^\s*"?hello"?\s*$/im.test(
-          ctx.stdout.trim().split('\n').pop() ?? ''
-        ),
-      })),
+      // The proposed plan is printed first and may mention hello too, so check
+      // only the note printed after the last marker.
+      custom('the note says hello', (ctx) => {
+        const marker = '\nhello.md:\n';
+        const index = ctx.stdout.lastIndexOf(marker);
+        return {
+          ok:
+            index !== -1 &&
+            containsAnyWord(ctx.stdout.slice(index + marker.length), ['hello']),
+        };
+      }),
       sessionFilesContain(
         'ExitSpecMode',
         'Droid proposed a spec (ExitSpecMode)'

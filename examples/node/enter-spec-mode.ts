@@ -31,7 +31,7 @@ import {
 const tempDir = await realpath(
   await mkdtemp(join(tmpdir(), 'droid-sdk-enter-spec-'))
 );
-const outputPath = join(tempDir, 'hello.txt');
+const outputPath = join(tempDir, 'hello.md');
 
 /** True when a tool call only writes the file that the prompt asks for. */
 function writesOnlyOutputFile(details: ToolConfirmationDetails): boolean {
@@ -99,12 +99,8 @@ try {
     await session.enterSpecMode();
 
     // The handler cancels shell commands, so the prompt asks for a file tool.
-    // File tools end the file with a newline. Without the second sentence,
-    // Droid may read the text as exact bytes, then ask the user or check the
-    // bytes with a shell command. Both get cancelled, which ends the turn.
     for await (const message of session.stream(
-      `Create ${outputPath} with one line of text: hello. ` +
-        'A trailing newline is fine. ' +
+      `Create ${outputPath}, a short Markdown note that says hello. ` +
         'Write it with a file editing tool, not a shell command.'
     )) {
       if (message.type === DroidMessageType.Result && !message.success) {
@@ -117,7 +113,7 @@ try {
     await session.close();
   }
 
-  console.log(await readFile(outputPath, 'utf8'));
+  console.log(`\nhello.md:\n${await readFile(outputPath, 'utf8')}`);
 } finally {
   await rm(tempDir, { recursive: true, force: true });
 }
