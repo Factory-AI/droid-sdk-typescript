@@ -12,8 +12,10 @@ droid update
 Sessions from `@factory/droid-sdk/node` now run on one shared
 `droid daemon --listen ipc` per process instead of one `droid exec` per
 session. The `droid` CLI must report protocol 1.386.0 or newer; the SDK
-refuses an older one with a `ConnectionError`. A droid the SDK starts never
-updates itself.
+refuses an older one with a `ConnectionError` that names both protocols:
+`droid (...) is too old for this SDK: it reports protocol 1.385.0, and
+@factory/droid-sdk 0.12.0 needs 1.386.0 or newer`. Update that droid, or point
+`execPath` at a newer one. A droid the SDK starts never updates itself.
 
 Code that cannot move yet can import everything from `@factory/droid-sdk/exec`
 instead, which is the frozen 0.11.0 API. It is deprecated, prints a

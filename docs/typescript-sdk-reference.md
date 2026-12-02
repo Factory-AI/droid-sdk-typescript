@@ -42,8 +42,18 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 
 By default, Node session APIs start the `droid` CLI from `PATH` as
 `droid daemon --listen ipc`. The CLI must report protocol 1.386.0 or newer;
-the SDK refuses an older one with a `ConnectionError`. A droid the SDK starts
-never updates itself.
+the SDK refuses an older one with a `ConnectionError`:
+
+```text
+droid (`/usr/local/bin/droid`) is too old for this SDK: it reports protocol
+1.385.0, and @factory/droid-sdk 0.12.0 needs 1.386.0 or newer. Run
+`/usr/local/bin/droid update`, or pass `execPath` to `configure()` for a
+newer droid.
+```
+
+The message names protocol versions, not CLI versions, so check the protocol
+it reports rather than `droid --version`. A droid the SDK starts never updates itself. On Windows, point
+`execPath` at `droid.exe`; the SDK refuses `.cmd` and `.bat` shims.
 
 Set an API key:
 
@@ -345,7 +355,8 @@ const next = await listSessions({
 
 `listSessions()` asks the shared droid and resolves with one page, newest
 first: 20 sessions by default, at most 1000. Pass `pagination.nextCursor` as
-`cursor` for the next page; it is `null` on the last one. Without
+`cursor` for the next page; it is `null` on the last one. Pass only a
+`nextCursor` value or `null` as `cursor`. Without
 `filter.cwd`, it lists the sessions of every directory. A relative
 `filter.cwd` resolves against `process.cwd()`.
 
@@ -846,7 +857,8 @@ implementation in the same session or hand it to a new session.
 | `ProceedOnce`           | Continue in the same session                        |
 | `ProceedNewSessionHigh` | Start implementation in a new high-autonomy session |
 
-New-session handoff IDs currently require inspecting raw notifications.
+The SDK does not expose the new session's ID after a `ProceedNewSessionHigh`
+handoff; see [Known limitations](#known-limitations).
 
 ## Daemon and browser applications
 
@@ -1335,6 +1347,13 @@ switch (result.subtype) {
 - After a new-session spec handoff, the implementation streams on the same
   handle, and its session ID is not exposed. The planning turn's
   `agent_turn_completed` notification carries the reason `spec_handoff`.
+- When several sessions were updated in the same second, paging with
+  `cursor` can skip some of them. Use a larger `limit` when that matters.
+- A blank or non-numeric `cursor` throws a `ZodError` before the request is
+  sent, not a `DroidClientError`.
+- `interrupt()` resolves when the turn ends and has no time limit of its own.
+- A Computer session ends if its relay connection drops, and the SDK cannot
+  reattach to it.
 - `@factory/droid-sdk/exec` is deprecated and frozen at 0.11.0.
 
 ## Runnable examples

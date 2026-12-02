@@ -21,10 +21,35 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 | `@factory/droid-sdk`      | Browser or Node | Connect to an existing Droid daemon and use browser-safe schemas, types, and REST helpers |
 | `@factory/droid-sdk/exec` | Node            | Deprecated: the frozen 0.11.0 API, which starts one `droid exec` per session              |
 
-By default, Node session APIs start one `droid daemon` per process from the
-`droid` CLI on `PATH`, and read `FACTORY_API_KEY`. The CLI must report
-protocol 1.386.0 or newer. Call `configure()` once, before the first call, to
-set a custom executable, API key, or environment.
+## How 0.12 runs sessions
+
+- **One droid per process.** The `/node` functions (`run()`,
+  `createSession()`, `resumeSession()`, `listSessions()`, `listModels()`)
+  share one `droid daemon` that the SDK starts from the `droid` CLI on `PATH`.
+  It reads `FACTORY_API_KEY`. Call `configure()` once, before the first call,
+  to set an API key, executable, or environment; it throws after the shared
+  droid has started. For a second API key or binary in the same process, call
+  `startDaemon()` once for each.
+- **The CLI must be new enough.** The CLI must report protocol 1.386.0 or newer.
+  An older one is refused with a `ConnectionError` that says
+  `droid (...) is too old for this SDK` and names both protocol versions.
+  Update that droid, or point `execPath` at a newer one. A droid the SDK starts
+  never updates itself.
+- **Listing returns one page.** `listSessions()` resolves with
+  `{ sessions, pagination }`: 20 sessions by default, at most 1000, newest
+  first. Without `filter: { cwd }` it lists every directory. Pass
+  `pagination.nextCursor` as `cursor` for the next page.
+- **Fork, rewind, and handoff keep the source open.** Each returns a new
+  session and leaves the original attached, so close both. `compact()`
+  resolves with `{ removedCount }` and keeps the same session.
+- **`execArgs` is gone.** It is refused with a `DroidClientError`. Pass a
+  `--settings` file as `runtimeSettingsPath` instead.
+- **`@factory/droid-sdk/exec` is deprecated.** It is the frozen 0.11.0 API,
+  with one `droid exec` per session. It prints a `FACTORY_DROID_SDK_EXEC`
+  warning and stays until at least March 1, 2027. Use it only for code that
+  cannot move yet, such as code that needs the removed `observability` option.
+
+[MIGRATION.md](./MIGRATION.md) has the step-by-step upgrade from 0.11.0.
 
 ## Quick start
 
