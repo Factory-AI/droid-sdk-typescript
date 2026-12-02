@@ -22,7 +22,8 @@
  *   --concurrency <n>  Chains to run at the same time (default 4)
  *   --only <a,b>       Run only these examples (and the chain steps they need)
  *   --skip <a,b>       Do not run these examples; reject dependency conflicts
- *   --include <a,b>    Add opt-in examples (mission, start-workstream)
+ *   --include <a,b>    Add opt-in examples (mission, start-workstream,
+ *                      non-blocking-ask-user)
  *   --out <dir>        Directory for logs and the report
  *   --droid <path>     Droid executable for the daemon (default: droid on PATH)
  *   --retries <n>      Run a failed chain again up to n times, each time in a
@@ -156,6 +157,22 @@ export const EXAMPLES = {
         new RegExp(`compacted session: ${UUID}`),
         'reports the compacted session'
       ),
+    ],
+  },
+  'custom-model-editing': {
+    daemon: true,
+    checks: [
+      exitZero(),
+      stdoutMatches(
+        /^Found \d+ personal custom models\.$/m,
+        'reads the custom-model snapshot'
+      ),
+    ],
+  },
+  'custom-system-prompt': {
+    checks: [
+      exitZero(),
+      stdoutMatches(/todos\.js|src\//, 'cites a file of the fixture project'),
     ],
   },
   'daemon-session': {
@@ -458,6 +475,16 @@ export const EXAMPLES = {
       custom('CONTRIBUTING.md exists', (ctx) => ({
         ok: existsSync(join(ctx.project, 'CONTRIBUTING.md')),
       })),
+    ],
+  },
+  'non-blocking-ask-user': {
+    optIn: true,
+    daemon: true,
+    timeoutSec: 600,
+    checks: [
+      exitZero(),
+      stdoutMatches(/^\[asked, non-blocking\] .+/m, 'held a non-blocking set'),
+      stdoutMatches(/^\[recorded\] \S+/m, 'the answers were recorded'),
     ],
   },
   'start-workstream': {

@@ -1372,6 +1372,8 @@ Some examples need additional input:
 - `external-mcp.ts`: set `MCP_SERVER_URL` and, if necessary, `MCP_SERVER_TOKEN`.
 - `daemon-session.ts`: start a daemon first. Set `DROID_DAEMON_URL` for a non-default address.
 - `start-workstream.ts`: pass the workstream goal, and set `DROID_DAEMON_URL` for a running daemon whose account has access to workstreams.
+- `non-blocking-ask-user.ts`: set `DROID_DAEMON_URL` for a running daemon whose account has access to workstreams. It starts a workstream and closes it.
+- `custom-model-editing.ts`: set `DROID_DAEMON_URL`. Pass a raw index and a display name to rename one of your custom models; without them it only reads.
 - `rest-api.ts`: optionally pass the API base URL.
 
 Use compatible SDK and CLI versions. SDK 0.12.0 needs a CLI that reports
@@ -1383,12 +1385,12 @@ Do not remove permission checks to bypass a protocol mismatch.
 
 | Topic                             | Node examples                                                                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Runs and results                  | `run.ts`, `result-metadata.ts`                                                                                                   |
+| Runs and results                  | `run.ts`, `result-metadata.ts`, `custom-system-prompt.ts`                                                                        |
 | Sessions                          | `multi-turn-session.ts`, `resume-session.ts`, `list-sessions.ts`, `rename-session.ts`, `init-metadata.ts`, `session-settings.ts` |
 | Streaming and cancellation        | `session-stream.ts`, `partial-stream.ts`, `abort-session-stream.ts`, `interrupt-session.ts`                                      |
-| Models                            | `model-discovery.ts`, `model-selection.ts`                                                                                       |
+| Models                            | `model-discovery.ts`, `model-selection.ts`, `custom-model-editing.ts`                                                            |
 | Inputs and outputs                | `image-attachment.ts`, `document-input.ts`, `structured-output.ts`                                                               |
-| Permissions and user input        | `permission-handler.ts`, `ask-user-elicitation.ts`, `tool-controls.ts`                                                           |
+| Permissions and user input        | `permission-handler.ts`, `ask-user-elicitation.ts`, `non-blocking-ask-user.ts`, `tool-controls.ts`                               |
 | Extensions                        | `sdk-mcp-tool.ts`, `external-mcp.ts`, `skills.ts`, `hook-execution.ts`                                                           |
 | Session lifecycle                 | `fork-session.ts`, `compact-session.ts`, `rewind-session.ts`                                                                     |
 | Spec mode                         | `enter-spec-mode.ts`, `spec-mode-same-session.ts`, `spec-mode-new-session.ts`                                                    |
@@ -1419,5 +1421,5 @@ npm run serve:browser-example
 Open `http://127.0.0.1:8420/`, then enter the daemon WebSocket URL, Factory API
 key, and working directory. The values stay in page memory and are not stored,
 logged, added to the URL, or sent to the example server. The launcher includes
-session streaming, concurrent sessions, session lifecycle operations, and
-session listing examples.
+session streaming, concurrent sessions, session lifecycle operations, model
+listing, and session listing examples.
