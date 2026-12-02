@@ -140,7 +140,7 @@ export const EXAMPLES = {
     checks: [
       exitZero(),
       stdoutMatches(
-        /messages removed: [1-9]\d*/,
+        /messages removed: +[1-9]\d*/,
         'compaction removed messages'
       ),
       custom('compacted session recalls one, two, three', (ctx) => {
@@ -152,12 +152,10 @@ export const EXAMPLES = {
             containsAnyWord(answer, ['3', 'three']),
         };
       }),
-      custom('reports a new ID or an in-place compaction', (ctx) => {
-        const a = /original session: (\S+)/.exec(ctx.stdout)?.[1];
-        const b = /compacted into:\s+(\S+)( \(in place\))?/.exec(ctx.stdout);
-        const ok = Boolean(a && b && (b[2] ? a === b[1] : a !== b[1]));
-        return { ok, detail: b?.[2] ? 'in place' : 'new session' };
-      }),
+      stdoutMatches(
+        new RegExp(`compacted session: ${UUID}`),
+        'reports the compacted session'
+      ),
     ],
   },
   'daemon-session': {
@@ -415,8 +413,8 @@ export const EXAMPLES = {
     checks: [
       exitZero(),
       stdoutMatches(
-        new RegExp(`implementing session:\\s+${UUID}`),
-        'reports a new implementing session'
+        /^handed off: +true$/m,
+        'the planning turn ended with spec_handoff'
       ),
       stdoutMatches(/Hello from Droid/, 'file has the expected text'),
       minSessions(2),
@@ -426,7 +424,7 @@ export const EXAMPLES = {
     timeoutSec: 420,
     checks: [
       exitZero(),
-      stdoutMatches(/implementing session:\s+<same session>/),
+      stdoutMatches(/^handed off: +false$/m, 'no handoff'),
       stdoutMatches(/Hello from Droid/, 'file has the expected text'),
       sessionFilesContain(
         'ExitSpecMode',

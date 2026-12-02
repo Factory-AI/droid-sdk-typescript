@@ -17,12 +17,14 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 
 | Import                    | Runtime         | Purpose                                                                                   |
 | ------------------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| `@factory/droid-sdk/node` | Node            | Start Droid subprocesses, run prompts, manage local sessions, and define SDK MCP tools    |
+| `@factory/droid-sdk/node` | Node            | Run prompts and sessions on one shared local droid, and define SDK MCP tools              |
 | `@factory/droid-sdk`      | Browser or Node | Connect to an existing Droid daemon and use browser-safe schemas, types, and REST helpers |
+| `@factory/droid-sdk/exec` | Node            | Deprecated: the frozen 0.11.0 API, which starts one `droid exec` per session              |
 
-By default, Node session APIs start the `droid` CLI from `PATH` and read
-`FACTORY_API_KEY`. A custom executable, API key, or transport can be supplied
-through session options.
+By default, Node session APIs start one `droid daemon` per process from the
+`droid` CLI on `PATH`, and read `FACTORY_API_KEY`. The CLI must report
+protocol 1.386.0 or newer. Call `configure()` once, before the first call, to
+set a custom executable, API key, or environment.
 
 ## Quick start
 

@@ -1,7 +1,9 @@
 /**
- * List saved sessions example.
+ * List sessions example.
  *
- * Reads the droid sessions stored on disk for the current project.
+ * Lists the sessions this machine holds for the current directory, five per
+ * page, following each page's cursor. Without `filter.cwd`, `listSessions()`
+ * lists the sessions of every directory.
  *
  * Usage:
  *   npx tsx examples/node/list-sessions.ts
@@ -9,12 +11,21 @@
 
 import { listSessions } from '@factory/droid-sdk/node';
 
-const sessions = await listSessions({ limit: 5 });
+let listed = 0;
+let cursor: string | null = null;
+do {
+  const { sessions, pagination } = await listSessions({
+    filter: { cwd: process.cwd() },
+    limit: 5,
+    cursor,
+  });
+  for (const session of sessions) {
+    console.log(`${session.id}: ${session.title || '(untitled)'}`);
+  }
+  listed += sessions.length;
+  cursor = pagination.nextCursor;
+} while (cursor !== null);
 
-if (sessions.length === 0) {
-  console.log('No sessions found for this project.');
-}
-
-for (const session of sessions) {
-  console.log(`${session.id}: ${session.title || '(untitled)'}`);
+if (listed === 0) {
+  console.log('No sessions found for this directory.');
 }

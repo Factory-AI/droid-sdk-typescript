@@ -1,5 +1,126 @@
 # Migration Guide
 
+## Migrating from 0.11.0 to 0.12.0
+
+### 1. Upgrade the package and the CLI
+
+```bash
+npm install @factory/droid-sdk@^0.12.0
+droid update
+```
+
+Sessions from `@factory/droid-sdk/node` now run on one shared
+`droid daemon --listen ipc` per process instead of one `droid exec` per
+session. The `droid` CLI must report protocol 1.386.0 or newer; the SDK
+refuses an older one with a `ConnectionError`. A droid the SDK starts never
+updates itself.
+
+Code that cannot move yet can import everything from `@factory/droid-sdk/exec`
+instead, which is the frozen 0.11.0 API. It is deprecated, prints a
+`FACTORY_DROID_SDK_EXEC` warning once, and stays until at least March 1, 2027.
+Import its error classes from `/exec` too.
+
+### 2. Move process options to `configure()`
+
+`apiKey`, `execPath`, and `env` leave the session options and `listModels()`.
+Set them once, before the first call:
+
+```ts
+import { configure, listModels } from '@factory/droid-sdk/node';
+
+configure({ apiKey: process.env.MY_FACTORY_KEY });
+const models = await listModels({ includeDisabled: true });
+```
+
+`configure()` throws once the shared droid is starting or running. To use two
+API keys or binaries at once, call `startDaemon()` once for each. Computer
+sessions, `createSession({ environment, apiKey })`, still take `apiKey`.
+
+`execArgs` is refused with a `DroidClientError`. For
+`execArgs: ['--settings', file]`, pass `runtimeSettingsPath: file`.
+`transport`, `observability`, `machineId`, and `sessionSource` are removed with
+no replacement.
+
+### 3. Page through `listSessions()`
+
+`listSessions()` asks the shared droid and resolves with one page,
+`{ sessions, pagination }`. Without `filter.cwd` it lists every directory.
+`sessionsDir`, `fetchOutsideCWD`, and the top-level `cwd` are removed.
+
+```ts
+import { listSessions } from '@factory/droid-sdk/node';
+
+let cursor: string | null = null;
+do {
+  const { sessions, pagination } = await listSessions({
+    filter: { cwd: process.cwd() },
+    cursor,
+  });
+  for (const session of sessions) console.log(session.id);
+  cursor = pagination.nextCursor;
+} while (cursor !== null);
+```
+
+`droid.sessions.list()` resolves with the same page.
+
+### 4. Close both handles after fork, rewind, and handoff
+
+`fork()`, `rewind()`, and `handoff()` return a new session and leave the
+source attached, on Node and daemon sessions alike. Close both.
+`SessionReplacedError` is removed. `compact()` resolves with
+`{ removedCount }` and keeps the session.
+
+```ts
+const fork = await session.fork();
+try {
+  // session and fork both work here.
+} finally {
+  await fork.close();
+  await session.close();
+}
+```
+
+Daemon code that resumed `newSessionId` uses the returned handle instead.
+
+### 5. Read notifications without the envelope
+
+`onNotification()` receives the notification itself. Read
+`notification.type`, not `notification.params`. To detect a new-session spec
+handoff, watch for `agent_turn_completed` with the reason `spec_handoff`; see
+[`examples/node/spec-mode-new-session.ts`](./examples/node/spec-mode-new-session.ts).
+
+### 6. Rename daemon types and options
+
+- `ConnectedDroidSession` is now `DroidSession`, and `rename(title)` is
+  `rename({ title })`.
+- `ConnectToDaemonOptions.onError` is removed. Use `onAuthenticationError`.
+- A refused API key rejects with `AuthenticationError`.
+
+### 7. Replace low-level exec clients
+
+`DroidClient`, `ProcessTransport`, `withJsonRpcCodec`, and the exec error
+classes (`SessionNotFoundError`, `ProcessExitError`,
+`DroidConnectionEndedError`, `InvalidSessionCwdError`, `SessionError`,
+`RequestCancelledError`, `PickOptionsUnavailableError`) leave `/node`. Use the
+session functions, `startDaemon()`, or `connectToDaemon()`, or import the
+client from `@factory/droid-sdk/exec`. Catch `JsonRpcRequestError`,
+`ConnectionClosedError`, or `ConnectionError` instead.
+
+### 8. Scope crons to a session
+
+`droid.unstable.crons.create()` takes only `kind: 'session_prompt'`, with a
+`session` scope (`sessionId` and `sessionCwd`) and a `same_session` target.
+Root-scoped crons and `new_session` targets are removed.
+
+### 9. Verify the migration
+
+```bash
+npm run typecheck
+npm run lint
+npm run format:check
+npx tsx examples/node/list-sessions.ts
+```
+
 ## Migrating from 0.10.0 to 0.11.0
 
 ### 1. Upgrade the package
@@ -74,6 +195,8 @@ later, or start Node.js 18 with `--experimental-global-webcrypto`.
 - To keep an existing `StringFramedDroidClientTransport`, wrap it with
   `withJsonRpcCodec()` from `@factory/droid-sdk/node`. Do not wrap a transport
   that already exchanges objects.
+
+<!-- snippet-skip -->
 
 ```ts
 import { createSession, withJsonRpcCodec } from '@factory/droid-sdk/node';

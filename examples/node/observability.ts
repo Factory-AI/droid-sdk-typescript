@@ -14,6 +14,12 @@
  * Sinks only ever receive structured, privacy-safe values — never raw
  * stdout/stderr or message content.
  *
+ * SDK 0.12 removed the `observability` option from `@factory/droid-sdk/node`,
+ * with no replacement, so this example imports the frozen 0.11 API from the
+ * deprecated `@factory/droid-sdk/exec` entry point, which starts one
+ * `droid exec` per session. Node prints a `FACTORY_DROID_SDK_EXEC`
+ * deprecation warning the first time it loads that entry point.
+ *
  * Usage:
  *   npx tsx examples/node/observability.ts
  */
@@ -25,7 +31,7 @@ import {
   type DroidMetricEvent,
   type DroidObservability,
   type DroidTraceContextCarrier,
-} from '@factory/droid-sdk/node';
+} from '@factory/droid-sdk/exec';
 
 let logCount = 0;
 
