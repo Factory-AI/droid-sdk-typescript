@@ -17,12 +17,16 @@ The SDK has two main runtimes.
 | Node    | `@factory/droid-sdk/node` | Scripts, CI, local tools, and apps that can start the Droid CLI |
 | Daemon  | `@factory/droid-sdk`      | Browser or Node apps that connect to an existing Droid daemon   |
 
-The Node runtime starts a Droid subprocess for you. The daemon runtime connects
-to a daemon over WebSocket and can manage several sessions through one
-connection.
+The Node runtime starts one `droid daemon` for the whole process and runs every
+session on it. The daemon runtime connects to a daemon over WebSocket and can
+manage several sessions through one connection. Both runtimes return the same
+`DroidSession` handle.
 
-The root import is browser-safe. The `/node` import adds subprocess,
-filesystem, local session discovery, and SDK MCP tool APIs.
+The root import is browser-safe. The `/node` import adds the shared local
+droid, `configure()`, `startDaemon()`, and SDK MCP tool APIs.
+
+`@factory/droid-sdk/exec` is the frozen 0.11.0 API, which starts one
+`droid exec` per session. It is deprecated and stays until at least March 1, 2027. Use it only for code that cannot move to `/node` yet.
 
 ## Requirements and installation
 
@@ -36,9 +40,20 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 0.10.0 needs the global Web Crypto API, which Node.js 18 provides only with the
 `--experimental-global-webcrypto` flag.
 
-By default, Node session APIs start the `droid` CLI from `PATH`. You can provide
-a different executable with `execPath`. Supplying a custom `transport` bypasses
-subprocess creation and this requirement.
+By default, Node session APIs start the `droid` CLI from `PATH` as
+`droid daemon --listen ipc`. The CLI must report protocol 1.386.0 or newer;
+the SDK refuses an older one with a `ConnectionError`:
+
+```text
+droid (`/usr/local/bin/droid`) is too old for this SDK: it reports protocol
+1.385.0, and @factory/droid-sdk 0.12.0 needs 1.386.0 or newer. Run
+`/usr/local/bin/droid update`, or pass `execPath` to `configure()` for a
+newer droid.
+```
+
+The message names protocol versions, not CLI versions, so check the protocol
+it reports rather than `droid --version`. A droid the SDK starts never updates itself. On Windows, point
+`execPath` at `droid.exe`; the SDK refuses `.cmd` and `.bat` shims.
 
 Set an API key:
 
@@ -46,7 +61,33 @@ Set an API key:
 export FACTORY_API_KEY="your-key"
 ```
 
-You can also pass `apiKey` directly when creating a Node session.
+To pass the key, executable, or environment in code, call `configure()` once,
+before the first Node call starts the shared droid. It throws once that droid
+is starting or running.
+
+```ts
+import { configure } from '@factory/droid-sdk/node';
+
+configure({
+  apiKey: process.env.MY_FACTORY_KEY,
+  execPath: '/opt/droid/bin/droid',
+  env: { HTTPS_PROXY: 'http://proxy:8080' },
+  maxSessions: 8,
+});
+```
+
+To use two API keys or two binaries in one process, call `startDaemon()` once
+for each. Each call starts and owns a separate droid, and `disconnect()` stops
+it:
+
+```ts
+import { startDaemon } from '@factory/droid-sdk/node';
+
+const droid = await startDaemon({ apiKey: process.env.OTHER_FACTORY_KEY });
+const session = await droid.sessions.create({ cwd: process.cwd() });
+await session.close();
+droid.disconnect();
+```
 
 ### Browser security
 
@@ -171,18 +212,17 @@ Every normally completed stream ends with a result message. A result reports
 success, interruption, or failure and includes final text, messages, duration,
 turn count, and token usage when available.
 
-### Node and daemon lifecycle behavior
+### Lifecycle behavior
 
-Node and daemon replacement operations intentionally behave differently.
+Node and daemon sessions are the same `DroidSession` class, so replacement
+operations behave the same in both runtimes.
 
-| Behavior                        | Node session                                               | Daemon session                 |
-| ------------------------------- | ---------------------------------------------------------- | ------------------------------ |
-| Successor response              | `fork`: handle; `handoff`/`rewind`: outcome with `session` | Outcome with `newSessionId`    |
-| Source handle after replacement | Retired                                                    | Still usable                   |
-| Load successor                  | Automatic                                                  | Call `droid.sessions.resume()` |
-
-Current Droid performs `compact()` in place. It keeps the source session ID
-and handle. Use `handoff()` to create a new session with a summary.
+| Operation   | Returns                                 | Source handle                |
+| ----------- | --------------------------------------- | ---------------------------- |
+| `fork()`    | The fork, attached                      | Stays attached; close it too |
+| `rewind()`  | `{ session, ...file counts }`           | Stays attached; close it too |
+| `handoff()` | `{ session, removedCount }`             | Stays attached; close it too |
+| `compact()` | `{ removedCount }`, compacting in place | Is the compacted session     |
 
 See [Session lifecycle](#session-lifecycle) for examples.
 
@@ -214,7 +254,6 @@ Common options:
 | Option                         | Purpose                                        |
 | ------------------------------ | ---------------------------------------------- |
 | `cwd`                          | Working directory. Defaults to `process.cwd()` |
-| `apiKey`                       | Factory API key. Defaults to `FACTORY_API_KEY` |
 | `modelId`                      | Model selection                                |
 | `reasoningEffort`              | Model reasoning level                          |
 | `autonomyLevel`                | Permission policy level                        |
@@ -227,17 +266,18 @@ Common options:
 | `permissionHandler`            | Handles permission requests                    |
 | `askUserHandler`               | Answers AskUser requests                       |
 | `tags`                         | Session attribution tags                       |
-| `sessionSource`                | Session source attribution                     |
 | `images`                       | Base64 image attachments                       |
 | `files`                        | Text or PDF attachments                        |
 | `outputFormat`                 | JSON schema for structured output              |
 | `abortSignal`                  | Cancels the run                                |
 | `mcpServers`                   | MCP servers available to the session           |
-| `observability`                | Logging, metrics, and trace integration        |
-| `execPath`                     | Droid executable path                          |
-| `execArgs`                     | Additional Droid process arguments             |
-| `env`                          | Additional Droid process environment variables |
-| `transport`                    | Custom typed JSON-RPC transport                |
+| `runtimeSettingsPath`          | Absolute path of a `--settings` file           |
+
+`apiKey`, `execPath`, and `env` belong to the shared droid, so set them with
+`configure()`. A Computer session, `run(prompt, { environment, apiKey })`,
+still takes `apiKey`. `execArgs` is refused with a `DroidClientError`; pass
+a `--settings` file as `runtimeSettingsPath` instead. `transport`,
+`observability`, `machineId`, and `sessionSource` have no replacement.
 
 ## Sessions
 
@@ -264,8 +304,9 @@ const session = await resumeSession('session-id');
 ```
 
 The saved session owns its working directory and settings. Resume options can
-change handlers, transports, disabled tools, MCP servers, and observability,
-but cannot replace saved model or working-directory settings.
+change handlers, disabled tools, and MCP servers, but cannot replace saved
+model or working-directory settings. `resumeSession()` reopens sessions on
+this process's shared droid only.
 
 ### Session state
 
@@ -302,14 +343,22 @@ await session.rename({ title: 'Authentication review' });
 ```ts
 import { listSessions } from '@factory/droid-sdk/node';
 
-const sessions = await listSessions({
-  cwd: process.cwd(),
+const { sessions, pagination } = await listSessions({
+  filter: { cwd: process.cwd() },
   limit: 10,
+});
+const next = await listSessions({
+  filter: { cwd: process.cwd() },
+  cursor: pagination.nextCursor,
 });
 ```
 
-`listSessions()` reads local session storage. It does not call the Factory REST
-API or a daemon.
+`listSessions()` asks the shared droid and resolves with one page, newest
+first: 20 sessions by default, at most 1000. Pass `pagination.nextCursor` as
+`cursor` for the next page; it is `null` on the last one. Pass only a
+`nextCursor` value or `null` as `cursor`. Without
+`filter.cwd`, it lists the sessions of every directory. A relative
+`filter.cwd` resolves against `process.cwd()`.
 
 ### Close a session
 
@@ -721,82 +770,56 @@ hook-registration API.
 ```ts
 const unsubscribe = session.onNotification(
   (notification) => console.log(notification),
-  { type: 'settings_updated' }
+  { type: SessionNotificationType.SETTINGS_UPDATED }
 );
 
 unsubscribe();
 ```
 
-Use raw notifications only when the typed stream does not expose the event you
-need.
+The callback receives the notification itself, such as
+`{ type: 'settings_updated', ... }`, not a JSON-RPC envelope. Use raw
+notifications only when the typed stream does not expose the event you need.
 
 ## Session lifecycle
 
-### Node replacement handles
+### Replacement handles
 
-Node `fork()` returns a ready successor handle. `handoff()` and `rewind()`
-return outcome objects with a ready successor in `session`. These operations
-retire the source wrapper.
+`fork()` returns the fork, attached. `rewind()` and `handoff()` return the new
+session in `session`. The source stays attached and usable, so close every
+handle you get. Each new session counts toward the shared droid's session
+limit.
 
-Current Droid performs `compact()` in place. Its outcome contains the source
-handle in `session` and a `removedCount`. The source handle stays active.
+`compact()` summarizes history in place and resolves with `{ removedCount }`.
+Keep using the same handle.
 
 ```ts
 const forked = await session.fork();
 
-const { session: compacted, removedCount } = await forked.compact();
+const { removedCount } = await forked.compact();
 
 const {
   session: rewound,
   restoredCount,
   deletedCount,
-} = await compacted.rewind({
+} = await forked.rewind({
   messageId,
   filesToRestore,
   filesToDelete,
   forkTitle: 'Before the failed change',
 });
+
+const { session: successor } = await session.handoff();
+
+await Promise.all([
+  session.close(),
+  forked.close(),
+  rewound.close(),
+  successor.close(),
+]);
 ```
 
-After a successful replacement, active operations on the source wrapper throw
-`SessionReplacedError`. Its `id`, `settings`, and `cwd` remain readable, and
-`close()` is a no-op. The persisted source session can still be loaded later
-with `resumeSession(sourceId)`.
-
+Until the daemon has created the new session, the source refuses other calls.
 Do not replace a session while it has an active stream.
-
-### Daemon replacement IDs
-
-Daemon operations return a session ID. The source handle remains usable.
-`fork()`, `handoff()`, and `rewind()` return a new ID; resume it to get a handle.
-Current Droid performs `compact()` in place and returns the source ID as
-`newSessionId`. One `ConnectedDroid` allows one handle per session ID, so keep
-the source handle after compaction:
-
-```ts
-const { removedCount } = await source.compact();
-// Continue with source. Do not resume its ID into another handle.
-```
-
-Use `handoff()` when you need a new session with a summary:
-
-```ts
-const { newSessionId } = await source.handoff();
-const successor = await droid.sessions.resume(newSessionId);
-```
-
-```ts
-const forkResult = await source.fork();
-const fork = await droid.sessions.resume(forkResult.newSessionId);
-
-const rewindResult = await source.rewind({
-  messageId,
-  filesToRestore,
-  filesToDelete,
-  forkTitle: 'Before the failed change',
-});
-const rewound = await droid.sessions.resume(rewindResult.newSessionId);
-```
 
 Daemon replacement locking is local to one client handle. Avoid replacing or
 streaming the same session through several daemon clients at once.
@@ -834,7 +857,8 @@ implementation in the same session or hand it to a new session.
 | `ProceedOnce`           | Continue in the same session                        |
 | `ProceedNewSessionHigh` | Start implementation in a new high-autonomy session |
 
-New-session handoff IDs currently require inspecting raw notifications.
+The SDK does not expose the new session's ID after a `ProceedNewSessionHigh`
+handoff; see [Known limitations](#known-limitations).
 
 ## Daemon and browser applications
 
@@ -846,7 +870,7 @@ const droid = await connectToDaemon({
   auth: { apiKey },
   permissionHandler,
   askUserHandler,
-  onError(error) {
+  onAuthenticationError(error) {
     console.error(error);
   },
 });
@@ -865,12 +889,10 @@ const created = await droid.sessions.create({
 const resumed = await droid.sessions.resume('session-id');
 ```
 
-One `ConnectedDroid` can have one attached handle for each session ID.
-
 ### List and inspect history
 
 ```ts
-const sessions = await droid.sessions.list({ limit: 20 });
+const { sessions } = await droid.sessions.list({ limit: 20 });
 
 const messages = await droid.sessions.getMessages(sessions[0].id, {
   limit: 50,
@@ -931,8 +953,8 @@ Detached handles cannot be reused. Resume the session to obtain a new handle.
 
 The namespaced daemon facade normalizes common collection results:
 
-- `sessions.list()` returns session summaries with `id`, `messageCount`, and
-  `modifiedTime`.
+- `sessions.list()` returns one page, `{ sessions, pagination }`, of session
+  summaries with `id`, `messageCount`, and `modifiedTime`.
 - `sessions.getMessages()` returns the message array directly.
 - Collection methods such as `customModels.list()`, `terminals.list()`,
   `mcp.listRegistry()`, `mcp.listTools()`, `commands.list()`, and the plugin,
@@ -946,7 +968,14 @@ of these normalized facade shapes.
 
 ## Observability
 
-**Runtime: Node**
+**Runtime: Node, `@factory/droid-sdk/exec` only**
+
+SDK 0.12 removed the `observability` session option and the
+`DroidObservability` types from the root and `/node` entry points, with no
+replacement. The deprecated `@factory/droid-sdk/exec` entry point keeps the
+0.11.0 option, so code that needs these sinks can keep using it there:
+
+<!-- snippet-prelude: import { createSession } from '@factory/droid-sdk/exec'; -->
 
 ```ts
 const session = await createSession({
@@ -972,7 +1001,8 @@ const session = await createSession({
 
 Observability sinks must not throw into SDK operations. The SDK avoids sending
 prompt text, message content, tool inputs, raw output, and stack traces through
-its observability contracts.
+its observability contracts. For the shared daemon, use
+`configureDaemonCoreDeps()` (see [Low-level daemon integration](#low-level-daemon-integration)).
 
 ## Advanced resources
 
@@ -1037,19 +1067,16 @@ Unspecified dependencies keep their standalone defaults.
 
 ### Low-level Node integration
 
-Most Node applications should use `run()` or `DroidSession`. The `/node`
-entrypoint also exports `ProcessTransport` and `DroidClient` for direct
-JSON-RPC integrations.
+Most Node applications should use `run()`, `DroidSession`, `startDaemon()`, or
+`connectToDaemon()`. SDK 0.12 removed `DroidClient`, `ProcessTransport`,
+`DroidProcessManager`, `withJsonRpcCodec`, and the other `droid exec`
+transport exports from `/node`.
 
-Low-level RPC methods return complete response envelopes. Read successful
-payloads from `response.result`. Direct permission and AskUser handlers receive
-complete request events, while high-level session handlers receive request
-parameters.
-
-`ProcessTransport` uses `droidExecPath` and `droidExecExtraArgs` for executable
-configuration and owns its stdio JSON codec. Its `send` and `onMessage` methods
-exchange `JsonRpcMessage` objects. A custom `DroidClientTransport` can replace
-subprocess transport entirely.
+To drive a `droid exec` child over stream-jsonrpc yourself, write to the
+protocol as
+[Build custom flows on raw JSON-RPC](https://docs.factory.ai/droid-exec/overview#build-custom-flows-on-raw-json-rpc)
+describes, or import `DroidClient` and `ProcessTransport` from the deprecated
+`@factory/droid-sdk/exec` entry point, which still exports the 0.11.0 client.
 
 ### Context and token usage
 
@@ -1136,18 +1163,18 @@ for `workstreams.start()`.
 
 Keep unstable API use behind an application-owned adapter.
 
-For example, create and manage a scheduled prompt through the unstable cron
-resource:
+For example, schedule a prompt in an open session through the unstable cron
+resource. A cron belongs to one session and sends its prompt to that session:
 
 ```ts
 const cron = await droid.unstable.crons.create({
-  kind: 'root_prompt',
-  scope: { type: 'root' },
+  kind: 'session_prompt',
+  scope: { type: 'session', sessionId: session.id, sessionCwd: '/workspace' },
   schedule: { expression: '0 * * * *', recurring: true },
   payload: {
     type: 'prompt',
     prompt: 'Check repository health',
-    target: { type: 'new_session', cwd: '/workspace' },
+    target: { type: 'same_session' },
   },
 });
 
@@ -1159,44 +1186,48 @@ await droid.unstable.crons.delete(cron.id);
 
 ### Node functions
 
-| API                                  | Returns                      |
-| ------------------------------------ | ---------------------------- |
-| `run(prompt, options?)`              | `Promise<DroidResult>`       |
-| `createSession(options?)`            | `Promise<DroidSession>`      |
-| `resumeSession(sessionId, options?)` | `Promise<DroidSession>`      |
-| `listSessions(options?)`             | `Promise<SessionMetadata[]>` |
-| `createSdkMcpServer(options)`        | `SdkMcpServer`               |
-| `tool(...)`                          | `DroidTool`                  |
+| API                                  | Returns                              |
+| ------------------------------------ | ------------------------------------ |
+| `run(prompt, options?)`              | `Promise<DroidResult>`               |
+| `createSession(options?)`            | `Promise<DroidSession>`              |
+| `resumeSession(sessionId, options?)` | `Promise<DroidSession>`              |
+| `listSessions(options?)`             | `Promise<DaemonSessionListResponse>` |
+| `listModels(options?)`               | `Promise<ModelInfo[]>`               |
+| `configure(config)`                  | `void`                               |
+| `startDaemon(config?)`               | `Promise<ConnectedDroid>`            |
+| `createSdkMcpServer(options)`        | `SdkMcpServer`                       |
+| `tool(...)`                          | `DroidTool`                          |
 
 ### `DroidSession`
 
-| Member                    | Purpose                               |
-| ------------------------- | ------------------------------------- |
-| `id`                      | Session ID                            |
-| `cwd`                     | Live working directory                |
-| `settings`                | Live read-only settings               |
-| `stream()`                | Run one turn                          |
-| `interrupt()`             | Stop the active turn                  |
-| `updateSettings()`        | Update session settings               |
-| `enterSpecMode()`         | Change to spec mode                   |
-| `listTools()`             | List normalized tools                 |
-| `listSkills()`            | List skills                           |
-| `setSkillDisabled()`      | Enable or disable a skill             |
-| `addMcpServer()`          | Add an MCP server                     |
-| `removeMcpServer()`       | Remove an MCP server                  |
-| `toggleMcpServer()`       | Enable or disable an MCP server       |
-| `listMcpServers()`        | List MCP servers                      |
-| `listMcpTools()`          | List MCP tools                        |
-| `authenticateMcpServer()` | Start MCP authentication              |
-| `getContextStats()`       | Read context usage                    |
-| `getRewindInfo()`         | Inspect rewindable file changes       |
-| `rewind()`                | Create a rewound successor            |
-| `compact()`               | Summarize history in place            |
-| `handoff()`               | Create a successor with a summary     |
-| `fork()`                  | Create a forked successor             |
-| `rename()`                | Change the session title              |
-| `onNotification()`        | Subscribe to raw notifications        |
-| `close()`                 | Close the session and owned resources |
+| Member                    | Purpose                                  |
+| ------------------------- | ---------------------------------------- |
+| `id`                      | Session ID                               |
+| `cwd`                     | Live working directory                   |
+| `settings`                | Live read-only settings                  |
+| `stream()`                | Run one turn                             |
+| `interrupt()`             | Stop the active turn                     |
+| `updateSettings()`        | Update session settings                  |
+| `enterSpecMode()`         | Change to spec mode                      |
+| `listTools()`             | List normalized tools                    |
+| `listSkills()`            | List skills                              |
+| `setSkillDisabled()`      | Enable or disable a skill                |
+| `addMcpServer()`          | Add an MCP server                        |
+| `removeMcpServer()`       | Remove an MCP server                     |
+| `toggleMcpServer()`       | Enable or disable an MCP server          |
+| `listMcpServers()`        | List MCP servers                         |
+| `listMcpTools()`          | List MCP tools                           |
+| `authenticateMcpServer()` | Start MCP authentication                 |
+| `getContextStats()`       | Read context usage                       |
+| `getRewindInfo()`         | Inspect rewindable file changes          |
+| `rewind()`                | Open a rewound session; keep this one    |
+| `compact()`               | Summarize history in place               |
+| `handoff()`               | Open a summarized session; keep this one |
+| `fork()`                  | Open a fork; keep this one               |
+| `rename()`                | Change the session title                 |
+| `onNotification()`        | Subscribe to raw notifications           |
+| `detach()`                | Stop receiving events; keep it running   |
+| `close()`                 | Close the session and owned resources    |
 
 ### Result states
 
@@ -1250,8 +1281,8 @@ Universal errors:
 | Error                      | Meaning                                       |
 | -------------------------- | --------------------------------------------- |
 | `ConcurrentStreamError`    | A session handle already has an active stream |
-| `SessionReplacedError`     | A Node source wrapper was replaced            |
-| `SessionReplacementError`  | Successor loading or rollback failed          |
+| `SessionReplacementError`  | The new session could not be opened           |
+| `AuthenticationError`      | Droid refused the API key                     |
 | `AbortError`               | A daemon operation was aborted                |
 | `ConnectionClosedError`    | Daemon connection closed                      |
 | `JsonRpcRequestError`      | Daemon JSON-RPC request failed                |
@@ -1260,54 +1291,29 @@ Universal errors:
 
 Node-only errors:
 
-| Error                    | Meaning                                      |
-| ------------------------ | -------------------------------------------- |
-| `DroidClientError`       | Base Node client error                       |
-| `ConnectionError`        | Droid process or transport connection failed |
-| `TimeoutError`           | A request timed out                          |
-| `ProtocolError`          | Protocol or API response failed              |
-| `SessionError`           | Base session error                           |
-| `SessionNotFoundError`   | Saved session was not found                  |
-| `InvalidSessionCwdError` | Saved working directory is invalid           |
-| `ProcessExitError`       | Droid subprocess exited unexpectedly         |
+| Error              | Meaning                                                     |
+| ------------------ | ----------------------------------------------------------- |
+| `DroidClientError` | Base Node client error; also a refused option               |
+| `ConnectionError`  | Droid connection failed, a detached handle, or an old droid |
+| `TimeoutError`     | A request timed out                                         |
+| `ProtocolError`    | Protocol or API response failed                             |
+
+SDK 0.12 removed `SessionReplacedError`, `SessionNotFoundError`,
+`ProcessExitError`, `DroidConnectionEndedError`, `InvalidSessionCwdError`,
+`SessionError`, `RequestCancelledError`, and `PickOptionsUnavailableError`.
+Catch `JsonRpcRequestError` for a request droid answers with an error,
+`ConnectionClosedError` for a connection that closes before a request is
+answered, and `ConnectionError` for a detached handle or a session whose host
+ends during a turn.
 
 ### Custom transports
 
 **Runtime: Node, advanced**
 
-```ts
-interface DroidClientTransport {
-  readonly isConnected: boolean;
-  send(message: JsonRpcMessage): Promise<void>;
-  onMessage(handler: (message: JsonRpcMessage) => void): void;
-  onError(handler: (error: Error) => void): void;
-  close(): Promise<void>;
-}
-```
-
-Pass a ready transport through `run()`, `createSession()`, or
-`resumeSession()`. A custom transport bypasses subprocess creation and the
-Node API-key requirement.
-
-A transport that crosses a serialized boundary must encode and decode messages
-itself. To reuse a transport that exchanges newline-delimited JSON-RPC strings,
-wrap it with `withJsonRpcCodec()`:
-
-```ts
-import {
-  type StringFramedDroidClientTransport,
-  createSession,
-  withJsonRpcCodec,
-} from '@factory/droid-sdk/node';
-
-declare const stringTransport: StringFramedDroidClientTransport;
-
-const session = await createSession({
-  transport: withJsonRpcCodec(stringTransport),
-});
-```
-
-Do not wrap a transport that already exchanges `JsonRpcMessage` objects.
+SDK 0.12 removed the `transport` session option. Node sessions always run on a
+droid that the SDK starts or that `connectToDaemon()` reaches. To connect
+through your own channel, give `DaemonClient` a custom daemon transport; see
+[Low-level daemon integration](#low-level-daemon-integration).
 
 ## Errors and limitations
 
@@ -1338,7 +1344,17 @@ switch (result.subtype) {
 
 - Daemon replacement locking does not coordinate separate clients.
 - Browser daemon authentication currently requires an API key.
-- New-session spec handoff IDs require raw notification inspection.
+- After a new-session spec handoff, the implementation streams on the same
+  handle, and its session ID is not exposed. The planning turn's
+  `agent_turn_completed` notification carries the reason `spec_handoff`.
+- When several sessions were updated in the same second, paging with
+  `cursor` can skip some of them. Use a larger `limit` when that matters.
+- A blank or non-numeric `cursor` throws a `ZodError` before the request is
+  sent, not a `DroidClientError`.
+- `interrupt()` resolves when the turn ends and has no time limit of its own.
+- A Computer session ends if its relay connection drops, and the SDK cannot
+  reattach to it.
+- `@factory/droid-sdk/exec` is deprecated and frozen at 0.11.0.
 
 ## Runnable examples
 
@@ -1375,28 +1391,31 @@ Some examples need additional input:
 - `external-mcp.ts`: set `MCP_SERVER_URL` and, if necessary, `MCP_SERVER_TOKEN`.
 - `daemon-session.ts`: start a daemon first. Set `DROID_DAEMON_URL` for a non-default address.
 - `start-workstream.ts`: pass the workstream goal, and set `DROID_DAEMON_URL` for a running daemon whose account has access to workstreams.
+- `non-blocking-ask-user.ts`: set `DROID_DAEMON_URL` for a running daemon whose account has access to workstreams. It starts a workstream and closes it.
+- `custom-model-editing.ts`: set `DROID_DAEMON_URL`. Pass a raw index and a display name to rename one of your custom models; without them it only reads.
 - `rest-api.ts`: optionally pass the API base URL.
 
-Use compatible SDK and CLI versions. SDK 0.9.1 and earlier can reject newer
-protocol messages, including model providers and Script permission requests.
-Use SDK 0.10.0 or later with current CLI releases.
+Use compatible SDK and CLI versions. SDK 0.12.0 needs a CLI that reports
+protocol 1.386.0 or newer, and refuses an older one with a `ConnectionError`.
+SDK 0.9.1 and earlier can reject newer protocol messages, including model
+providers and Script permission requests.
 A successful result without assistant text does not prove that streaming works.
 Do not remove permission checks to bypass a protocol mismatch.
 
 | Topic                             | Node examples                                                                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Runs and results                  | `run.ts`, `result-metadata.ts`                                                                                                   |
+| Runs and results                  | `run.ts`, `result-metadata.ts`, `custom-system-prompt.ts`                                                                        |
 | Sessions                          | `multi-turn-session.ts`, `resume-session.ts`, `list-sessions.ts`, `rename-session.ts`, `init-metadata.ts`, `session-settings.ts` |
 | Streaming and cancellation        | `session-stream.ts`, `partial-stream.ts`, `abort-session-stream.ts`, `interrupt-session.ts`                                      |
-| Models                            | `model-discovery.ts`, `model-selection.ts`                                                                                       |
+| Models                            | `model-discovery.ts`, `model-selection.ts`, `custom-model-editing.ts`                                                            |
 | Inputs and outputs                | `image-attachment.ts`, `document-input.ts`, `structured-output.ts`                                                               |
-| Permissions and user input        | `permission-handler.ts`, `ask-user-elicitation.ts`, `tool-controls.ts`                                                           |
+| Permissions and user input        | `permission-handler.ts`, `ask-user-elicitation.ts`, `non-blocking-ask-user.ts`, `tool-controls.ts`                               |
 | Extensions                        | `sdk-mcp-tool.ts`, `external-mcp.ts`, `skills.ts`, `hook-execution.ts`                                                           |
 | Session lifecycle                 | `fork-session.ts`, `compact-session.ts`, `rewind-session.ts`                                                                     |
 | Spec mode                         | `enter-spec-mode.ts`, `spec-mode-same-session.ts`, `spec-mode-new-session.ts`                                                    |
 | Daemon, missions, and workstreams | `daemon-session.ts`, `mission.ts`, `start-workstream.ts`                                                                         |
 | Factory REST API                  | `rest-api.ts`                                                                                                                    |
-| Observability                     | `observability.ts`                                                                                                               |
+| Observability (`/exec` only)      | `observability.ts`                                                                                                               |
 
 Start a mission in a test project and print orchestrator and worker progress.
 `interactionMode: DroidInteractionMode.Mission` alone does not give the session
@@ -1421,5 +1440,5 @@ npm run serve:browser-example
 Open `http://127.0.0.1:8420/`, then enter the daemon WebSocket URL, Factory API
 key, and working directory. The values stay in page memory and are not stored,
 logged, added to the URL, or sent to the example server. The launcher includes
-session streaming, concurrent sessions, session lifecycle operations, and
-session listing examples.
+session streaming, concurrent sessions, session lifecycle operations, model
+listing, and session listing examples.

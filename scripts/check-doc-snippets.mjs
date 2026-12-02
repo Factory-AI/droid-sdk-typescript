@@ -32,9 +32,9 @@ const SDK = '@factory/droid-sdk/node';
 const CONTEXT = {
   session: 'declare const session: DroidSession;',
   droid: 'declare const droid: ConnectedDroid;',
-  source: 'declare const source: ConnectedDroidSession;',
-  first: 'declare const first: ConnectedDroidSession;',
-  second: 'declare const second: ConnectedDroidSession;',
+  source: 'declare const source: DroidSession;',
+  first: 'declare const first: DroidSession;',
+  second: 'declare const second: DroidSession;',
   result: 'declare const result: DroidResult;',
   request: 'declare const request: Parameters<ClientPermissionHandler>[0];',
   permissionHandler:
@@ -59,7 +59,6 @@ const CONTEXT = {
 const CONTEXT_TYPES = [
   'DroidSession',
   'ConnectedDroid',
-  'ConnectedDroidSession',
   'DroidResult',
   'ClientPermissionHandler',
   'ClientAskUserHandler',
