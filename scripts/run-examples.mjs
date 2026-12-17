@@ -22,7 +22,8 @@
  *   --concurrency <n>  Chains to run at the same time (default 4)
  *   --only <a,b>       Run only these examples (and the chain steps they need)
  *   --skip <a,b>       Do not run these examples; reject dependency conflicts
- *   --include <a,b>    Add opt-in examples (mission, start-workstream)
+ *   --include <a,b>    Add opt-in examples (mission, start-workstream,
+ *                      non-blocking-ask-user)
  *   --out <dir>        Directory for logs and the report
  *   --droid <path>     Droid executable for the daemon (default: droid on PATH)
  *   --retries <n>      Run a failed chain again up to n times, each time in a
@@ -140,7 +141,7 @@ export const EXAMPLES = {
     checks: [
       exitZero(),
       stdoutMatches(
-        /messages removed: [1-9]\d*/,
+        /messages removed: +[1-9]\d*/,
         'compaction removed messages'
       ),
       custom('compacted session recalls one, two, three', (ctx) => {
@@ -152,12 +153,26 @@ export const EXAMPLES = {
             containsAnyWord(answer, ['3', 'three']),
         };
       }),
-      custom('reports a new ID or an in-place compaction', (ctx) => {
-        const a = /original session: (\S+)/.exec(ctx.stdout)?.[1];
-        const b = /compacted into:\s+(\S+)( \(in place\))?/.exec(ctx.stdout);
-        const ok = Boolean(a && b && (b[2] ? a === b[1] : a !== b[1]));
-        return { ok, detail: b?.[2] ? 'in place' : 'new session' };
-      }),
+      stdoutMatches(
+        new RegExp(`compacted session: ${UUID}`),
+        'reports the compacted session'
+      ),
+    ],
+  },
+  'custom-model-editing': {
+    daemon: true,
+    checks: [
+      exitZero(),
+      stdoutMatches(
+        /^Found \d+ personal custom models\.$/m,
+        'reads the custom-model snapshot'
+      ),
+    ],
+  },
+  'custom-system-prompt': {
+    checks: [
+      exitZero(),
+      stdoutMatches(/todos\.js|src\//, 'cites a file of the fixture project'),
     ],
   },
   'daemon-session': {
@@ -415,8 +430,8 @@ export const EXAMPLES = {
     checks: [
       exitZero(),
       stdoutMatches(
-        new RegExp(`implementing session:\\s+${UUID}`),
-        'reports a new implementing session'
+        /^handed off: +true$/m,
+        'the planning turn ended with spec_handoff'
       ),
       stdoutMatches(/Hello from Droid/, 'file has the expected text'),
       minSessions(2),
@@ -426,7 +441,7 @@ export const EXAMPLES = {
     timeoutSec: 420,
     checks: [
       exitZero(),
-      stdoutMatches(/implementing session:\s+<same session>/),
+      stdoutMatches(/^handed off: +false$/m, 'no handoff'),
       stdoutMatches(/Hello from Droid/, 'file has the expected text'),
       sessionFilesContain(
         'ExitSpecMode',
@@ -460,6 +475,16 @@ export const EXAMPLES = {
       custom('CONTRIBUTING.md exists', (ctx) => ({
         ok: existsSync(join(ctx.project, 'CONTRIBUTING.md')),
       })),
+    ],
+  },
+  'non-blocking-ask-user': {
+    optIn: true,
+    daemon: true,
+    timeoutSec: 600,
+    checks: [
+      exitZero(),
+      stdoutMatches(/^\[asked, non-blocking\] .+/m, 'held a non-blocking set'),
+      stdoutMatches(/^\[recorded\] \S+/m, 'the answers were recorded'),
     ],
   },
   'start-workstream': {

@@ -44,6 +44,10 @@ const EXAMPLES = [
     ],
   },
   {
+    name: 'daemon-model-discovery',
+    expect: [/models found\n[1-9]\d*/, /reasoning/],
+  },
+  {
     name: 'list-sessions',
     // Runs last, so it sees the sessions that the other examples created.
     expect: [/sessions found\n[1-9]\d*/],

@@ -2,7 +2,8 @@
  * Fork session example.
  *
  * Establishes context in one session, forks it with `fork()`, then uses the
- * returned fork handle to check that the context was copied.
+ * returned fork handle to check that the context was copied. The source
+ * session stays attached beside its fork, so the example closes both.
  *
  * Usage:
  *   npx tsx examples/node/fork-session.ts
@@ -37,8 +38,7 @@ try {
   const fork = await session.fork();
 
   try {
-    // `session` is now a retired wrapper. Its persisted ID can still be passed
-    // to resumeSession() later if the original branch is needed again.
+    // Both sessions are attached: the source keeps working beside its fork.
     console.log(`original session: ${session.id}`);
     console.log(`forked session:   ${fork.id}`);
 
@@ -56,6 +56,5 @@ try {
     await fork.close();
   }
 } finally {
-  // Closes the active source, or does nothing if it was retired.
   await session.close();
 }

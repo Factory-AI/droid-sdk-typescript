@@ -1,8 +1,9 @@
 /**
  * Rewind session example.
  *
- * Runs a turn, inspects the files available at that point, then rewinds into a
- * replacement session handle and continues from there.
+ * Runs two turns, inspects the files available at the second, then rewinds
+ * into a new session and continues from there. The source session stays
+ * attached with its full history, so the example closes both.
  *
  * Usage:
  *   npx tsx examples/node/rewind-session.ts
@@ -65,8 +66,6 @@ try {
   });
 
   try {
-    // `session` is now a retired wrapper. Its persisted ID can still be passed
-    // to resumeSession() later if the pre-rewind history is needed again.
     console.log(`rewound into session: ${successor.id}`);
 
     const { text: recalled } = await ask(
@@ -81,6 +80,5 @@ try {
     await successor.close();
   }
 } finally {
-  // Closes the active source, or does nothing if it was retired.
   await session.close();
 }

@@ -12,7 +12,9 @@ import { DroidMessageType, resumeSession } from '@factory/droid-sdk/node';
 
 const sessionId = process.argv[2];
 if (!sessionId) {
-  throw new Error('Pass a session ID. Use listSessions() to find one.');
+  throw new Error(
+    'Pass a session ID. examples/node/list-sessions.ts prints recent ones.'
+  );
 }
 
 const session = await resumeSession(sessionId);

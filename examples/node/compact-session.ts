@@ -1,8 +1,8 @@
 /**
  * Compact session example.
  *
- * Builds up history over a few turns, calls `compact()` to summarize it,
- * then asks about the earlier turns.
+ * Builds up history over a few turns, then calls `compact()` to summarize
+ * it in place: the session keeps its ID and continues from the summary.
  *
  * Usage:
  *   npx tsx examples/node/compact-session.ts
@@ -40,27 +40,17 @@ try {
     console.log(await streamText(session, prompt));
   }
 
-  const { session: compacted, removedCount } = await session.compact();
+  // compact() keeps this handle. Use handoff() when you want a new session
+  // with a summary.
+  const { removedCount } = await session.compact();
+  console.log(`\ncompacted session: ${session.id}`);
+  console.log(`messages removed:  ${removedCount}`);
 
-  try {
-    // Current Droid compacts in place and keeps this handle active.
-    // Use handoff() when you want a new session with a summary.
-    const inPlace = compacted === session;
-    console.log(`\noriginal session: ${session.id}`);
-    console.log(
-      `compacted into:   ${compacted.id}${inPlace ? ' (in place)' : ''}`
-    );
-    console.log(`messages removed: ${removedCount}`);
-
-    const continued = await streamText(
-      compacted,
-      'Which numbers did I ask you to say?'
-    );
-    console.log(`continued:        ${continued}`);
-  } finally {
-    await compacted.close();
-  }
+  const continued = await streamText(
+    session,
+    'Which numbers did I ask you to say?'
+  );
+  console.log(`continued:         ${continued}`);
 } finally {
-  // Closes the active source, or does nothing if it was retired.
   await session.close();
 }
