@@ -56,6 +56,12 @@ The message names the `droid` version to install, so compare it with
 updates itself. On Windows, point
 `execPath` at `droid.exe`; the SDK refuses `.cmd` and `.bat` shims.
 
+Some features need a newer `droid`, 1.28.0 at most. The `cwd` filter of
+`listSessions()` and pages of more than 100 sessions need 1.26.0, a
+non-blocking AskUser handler needs 1.25.0, and approving a spec into a new
+session and `preloadToolIds` need 1.28.0. A feature the `droid` is too old for
+is refused with the same error, which then names the feature and the version.
+
 Set an API key:
 
 ```bash
@@ -1401,7 +1407,8 @@ Some examples need additional input:
 - `rest-api.ts`: optionally pass the API base URL.
 
 Use compatible SDK and CLI versions. SDK 0.12.0 needs `droid` 1.0.0 or newer,
-and refuses an older one with a `ConnectionError`.
+and refuses an older one with a `ConnectionError`. Some features need a newer
+`droid`, 1.28.0 at most.
 SDK 0.9.1 and earlier can reject newer protocol messages, including model
 providers and Script permission requests.
 A successful result without assistant text does not prove that streaming works.

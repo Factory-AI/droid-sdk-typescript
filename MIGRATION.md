@@ -14,8 +14,11 @@ Sessions from `@factory/droid-sdk/node` now run on one shared
 session. SDK 0.12.0 needs `droid` 1.0.0 or newer; the SDK refuses an older one
 with a `ConnectionError` that names the version it needs:
 `droid (...) is too old for @factory/droid-sdk 0.12.0, which needs droid 1.0.0
-or newer`. Update that droid, or point `execPath` at a newer one. A droid the
-SDK starts from `PATH` or `execPath` never updates itself.
+or newer`. Some features need a newer `droid`, 1.28.0 at most: the `cwd`
+filter of `listSessions()` needs 1.26.0, for example. The same error then
+names the feature and the version. Update that droid, or point `execPath` at a
+newer one. A droid the SDK starts from `PATH` or `execPath` never updates
+itself.
 
 Code that cannot move yet can import everything from `@factory/droid-sdk/exec`
 instead, which is the frozen 0.11.0 API. It is deprecated, prints a

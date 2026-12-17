@@ -33,8 +33,11 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 - **The CLI must be new enough.** SDK 0.12.0 needs `droid` 1.0.0 or newer.
   An older one is refused with a `ConnectionError` that says
   `droid (...) is too old for @factory/droid-sdk 0.12.0` and names the `droid`
-  version it needs. Update that droid, or point `execPath` at a newer one. A
-  droid the SDK starts from `PATH` or `execPath` never updates itself.
+  version it needs. Some features need a newer `droid`, 1.28.0 at most: the
+  `cwd` filter of `listSessions()` needs 1.26.0, for example. The same error
+  then names the feature and the version. Update that droid, or point
+  `execPath` at a newer one. A droid the SDK starts from `PATH` or `execPath`
+  never updates itself.
 - **Listing returns one page.** `listSessions()` resolves with
   `{ sessions, pagination }`: 20 sessions by default, at most 1000, newest
   first. Without `filter: { cwd }` it lists every directory. Pass
