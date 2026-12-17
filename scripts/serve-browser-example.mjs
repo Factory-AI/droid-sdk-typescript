@@ -15,6 +15,7 @@ const exampleNames = new Set([
   'daemon-session',
   'daemon-multi-session',
   'daemon-lifecycle',
+  'daemon-model-discovery',
   'list-sessions',
 ]);
 
