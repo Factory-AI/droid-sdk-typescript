@@ -30,11 +30,11 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
   to set an API key, executable, or environment; it throws after the shared
   droid has started. For a second API key or binary in the same process, call
   `startDaemon()` once for each.
-- **The CLI must be new enough.** The CLI must report protocol 1.386.0 or newer.
+- **The CLI must be new enough.** SDK 0.12.0 needs `droid` 1.0.0 or newer.
   An older one is refused with a `ConnectionError` that says
-  `droid (...) is too old for this SDK` and names both protocol versions.
-  Update that droid, or point `execPath` at a newer one. A droid the SDK starts
-  never updates itself.
+  `droid (...) is too old for @factory/droid-sdk 0.12.0` and names the `droid`
+  version it needs. Update that droid, or point `execPath` at a newer one. A
+  droid the SDK starts from `PATH` or `execPath` never updates itself.
 - **Listing returns one page.** `listSessions()` resolves with
   `{ sessions, pagination }`: 20 sessions by default, at most 1000, newest
   first. Without `filter: { cwd }` it lists every directory. Pass

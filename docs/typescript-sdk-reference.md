@@ -41,18 +41,19 @@ Use Node.js 20 or later. The SDK package declares Node.js 18, but version
 `--experimental-global-webcrypto` flag.
 
 By default, Node session APIs start the `droid` CLI from `PATH` as
-`droid daemon --listen ipc`. The CLI must report protocol 1.386.0 or newer;
-the SDK refuses an older one with a `ConnectionError`:
+`droid daemon --listen ipc`. SDK 0.12.0 needs `droid` 1.0.0 or newer; the SDK
+refuses an older one with a `ConnectionError`:
 
 ```text
-droid (`/usr/local/bin/droid`) is too old for this SDK: it reports protocol
-1.385.0, and @factory/droid-sdk 0.12.0 needs 1.386.0 or newer. Run
-`/usr/local/bin/droid update`, or pass `execPath` to `configure()` for a
-newer droid.
+droid (`/usr/local/bin/droid`) is too old for @factory/droid-sdk 0.12.0,
+which needs droid 1.0.0 or newer. Update droid
+(https://docs.factory.ai/droid-cli/quickstart), or pass `execPath` to
+`configure()` for a newer one.
 ```
 
-The message names protocol versions, not CLI versions, so check the protocol
-it reports rather than `droid --version`. A droid the SDK starts never updates itself. On Windows, point
+The message names the `droid` version to install, so compare it with
+`droid --version`. A droid the SDK starts from `PATH` or `execPath` never
+updates itself. On Windows, point
 `execPath` at `droid.exe`; the SDK refuses `.cmd` and `.bat` shims.
 
 Set an API key:
@@ -277,7 +278,8 @@ Common options:
 `configure()`. A Computer session, `run(prompt, { environment, apiKey })`,
 still takes `apiKey`. `execArgs` is refused with a `DroidClientError`; pass
 a `--settings` file as `runtimeSettingsPath` instead. `transport`,
-`observability`, `machineId`, and `sessionSource` have no replacement.
+`machineId`, and `sessionSource` have no replacement. `observability` has a
+process-wide one; see [Observability](#observability).
 
 ## Sessions
 
@@ -857,8 +859,10 @@ implementation in the same session or hand it to a new session.
 | `ProceedOnce`           | Continue in the same session                        |
 | `ProceedNewSessionHigh` | Start implementation in a new high-autonomy session |
 
-The SDK does not expose the new session's ID after a `ProceedNewSessionHigh`
-handoff; see [Known limitations](#known-limitations).
+After a `ProceedNewSessionHigh` handoff, the planning turn's
+`agent_turn_completed` notification carries the reason `spec_handoff`. When
+droid reports the session that implemented the spec, the notification names it
+in `newSessionId`.
 
 ## Daemon and browser applications
 
@@ -968,12 +972,16 @@ of these normalized facade shapes.
 
 ## Observability
 
-**Runtime: Node, `@factory/droid-sdk/exec` only**
+**Runtime: Node**
 
 SDK 0.12 removed the `observability` session option and the
-`DroidObservability` types from the root and `/node` entry points, with no
-replacement. The deprecated `@factory/droid-sdk/exec` entry point keeps the
-0.11.0 option, so code that needs these sinks can keep using it there:
+`DroidObservability` types from the root and `/node` entry points. To set
+logging, metrics, and tracing sinks for the whole process, call
+`configureDaemonCoreDeps()` (see
+[Low-level daemon integration](#low-level-daemon-integration)). Nothing
+replaces the option for a single session. The deprecated
+`@factory/droid-sdk/exec` entry point keeps the 0.11.0 option, so code that
+needs per-session sinks can keep using it there:
 
 <!-- snippet-prelude: import { createSession } from '@factory/droid-sdk/exec'; -->
 
@@ -1001,8 +1009,7 @@ const session = await createSession({
 
 Observability sinks must not throw into SDK operations. The SDK avoids sending
 prompt text, message content, tool inputs, raw output, and stack traces through
-its observability contracts. For the shared daemon, use
-`configureDaemonCoreDeps()` (see [Low-level daemon integration](#low-level-daemon-integration)).
+its observability contracts.
 
 ## Advanced resources
 
@@ -1289,7 +1296,7 @@ Universal errors:
 | `RelayConnectionError`     | Relay connection failed                       |
 | `WebSocketConnectionError` | WebSocket connection failed                   |
 
-Node-only errors:
+Errors from Node sessions, exported from the root and `/node` entry points:
 
 | Error              | Meaning                                                     |
 | ------------------ | ----------------------------------------------------------- |
@@ -1345,10 +1352,8 @@ switch (result.subtype) {
 - Daemon replacement locking does not coordinate separate clients.
 - Browser daemon authentication currently requires an API key.
 - After a new-session spec handoff, the implementation streams on the same
-  handle, and its session ID is not exposed. The planning turn's
-  `agent_turn_completed` notification carries the reason `spec_handoff`.
-- When several sessions were updated in the same second, paging with
-  `cursor` can skip some of them. Use a larger `limit` when that matters.
+  handle. The planning turn's `agent_turn_completed` notification carries the
+  reason `spec_handoff`.
 - A blank or non-numeric `cursor` throws a `ZodError` before the request is
   sent, not a `DroidClientError`.
 - `interrupt()` resolves when the turn ends and has no time limit of its own.
@@ -1395,8 +1400,8 @@ Some examples need additional input:
 - `custom-model-editing.ts`: set `DROID_DAEMON_URL`. Pass a raw index and a display name to rename one of your custom models; without them it only reads.
 - `rest-api.ts`: optionally pass the API base URL.
 
-Use compatible SDK and CLI versions. SDK 0.12.0 needs a CLI that reports
-protocol 1.386.0 or newer, and refuses an older one with a `ConnectionError`.
+Use compatible SDK and CLI versions. SDK 0.12.0 needs `droid` 1.0.0 or newer,
+and refuses an older one with a `ConnectionError`.
 SDK 0.9.1 and earlier can reject newer protocol messages, including model
 providers and Script permission requests.
 A successful result without assistant text does not prove that streaming works.

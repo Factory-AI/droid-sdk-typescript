@@ -11,11 +11,11 @@ droid update
 
 Sessions from `@factory/droid-sdk/node` now run on one shared
 `droid daemon --listen ipc` per process instead of one `droid exec` per
-session. The `droid` CLI must report protocol 1.386.0 or newer; the SDK
-refuses an older one with a `ConnectionError` that names both protocols:
-`droid (...) is too old for this SDK: it reports protocol 1.385.0, and
-@factory/droid-sdk 0.12.0 needs 1.386.0 or newer`. Update that droid, or point
-`execPath` at a newer one. A droid the SDK starts never updates itself.
+session. SDK 0.12.0 needs `droid` 1.0.0 or newer; the SDK refuses an older one
+with a `ConnectionError` that names the version it needs:
+`droid (...) is too old for @factory/droid-sdk 0.12.0, which needs droid 1.0.0
+or newer`. Update that droid, or point `execPath` at a newer one. A droid the
+SDK starts from `PATH` or `execPath` never updates itself.
 
 Code that cannot move yet can import everything from `@factory/droid-sdk/exec`
 instead, which is the frozen 0.11.0 API. It is deprecated, prints a
@@ -40,8 +40,9 @@ sessions, `createSession({ environment, apiKey })`, still take `apiKey`.
 
 `execArgs` is refused with a `DroidClientError`. For
 `execArgs: ['--settings', file]`, pass `runtimeSettingsPath: file`.
-`transport`, `observability`, `machineId`, and `sessionSource` are removed with
-no replacement.
+`transport`, `machineId`, and `sessionSource` are removed with no replacement.
+`observability` is removed as a session option. To set logging, metrics, and
+tracing sinks for the whole process, call `configureDaemonCoreDeps()`.
 
 ### 3. Page through `listSessions()`
 

@@ -5,8 +5,7 @@
  * fresh session; see spec-mode-same-session.ts for the in-place variant. The
  * planning turn then ends with the reason `spec_handoff`, which the example
  * reads from `session.onNotification()` to show that the handoff happened.
- * The implementation streams on the same handle, and its session id is not
- * exposed.
+ * The implementation streams on the same handle.
  *
  * Usage:
  *   npx tsx examples/node/spec-mode-new-session.ts
