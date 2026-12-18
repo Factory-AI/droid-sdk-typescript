@@ -110,12 +110,11 @@ jobs:
           node-version: 22.23.5
           cache: npm
       - run: npm ci
-      - name: Install the droid CLI and Playwright
+      - name: Install the droid CLI and Chromium
         run: |
           npm install --global "droid@${DROID_VERSION}"
           droid --version
-          npm install --no-save playwright@1
-          npx playwright install --with-deps chromium
+          npx --no -- playwright install --with-deps chromium
       - name: Run the browser examples
         run: npm run test:browser-examples -- --out "$RUNNER_TEMP/browser-runs"
       - name: Write the job summary

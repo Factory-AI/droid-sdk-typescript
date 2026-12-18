@@ -12,7 +12,7 @@ This repository contains guides and runnable examples for `@factory/droid-sdk`. 
 - `npm run check:docs` — type-check the TypeScript code blocks in the docs
 - `npm test` — run regression checks without API credentials or model calls
 - `npm run test:examples` — run the Node examples against a real Droid CLI and check what they did (needs `FACTORY_API_KEY`; uses credits)
-- `npm run test:browser-examples` — run the browser examples in headless Chromium (needs Playwright; see the script header)
+- `npm run test:browser-examples` — run the browser examples in headless Chromium (needs Chromium: `npx playwright install chromium`)
 
 Before finishing a change, run the first five checks. Run the example harness when you change an example.
 

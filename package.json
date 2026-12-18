@@ -36,6 +36,7 @@
     "eslint-import-resolver-typescript": "^4.4.4",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-unused-imports": "^4.4.1",
+    "playwright": "^1.66.1",
     "prettier": "^3.8.1",
     "tsx": "^4.23.1",
     "typescript": "^5.8.0",
