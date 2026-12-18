@@ -7,7 +7,8 @@
  * example's output (for example, resume-session needs a saved session ID).
  *
  * Checks look at the exit code, stdout, and the session files that Droid
- * writes under `$HOME/.factory/sessions`. Credits are summed from
+ * writes under `$HOME/.factory/sessions` (`.factory-dev` for a development
+ * build). Credits are summed from
  * `tokenUsage.factoryCredits` in those session files.
  * Reports retain each attempt and include retry costs and prerequisites.
  *
@@ -49,499 +50,27 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { startMcpTestServer } from './mcp-test-server.mjs';
-import { childEnv, freePort, killTree, waitForPort } from './harness-utils.mjs';
+import {
+  chainsOf,
+  childEnv,
+  freePort,
+  killTree,
+  loadExampleChecks,
+  waitForPort,
+} from './harness-utils.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const examplesDir = join(repoRoot, 'examples', 'node');
 const tsxCli = join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-
 // ---------------------------------------------------------------------------
-// Text and result checks.
+// Example plan. The default export of example-checks/node/<name>.mjs says how
+// to run examples/node/<name>.ts and what to check.
 
-// Match complete words, ignoring case and surrounding punctuation.
-function containsAnyWord(text, alternatives) {
-  const words = text.toLowerCase().match(/\w+/g) ?? [];
-  return alternatives.some((word) => words.includes(word.toLowerCase()));
-}
+/** @type {Record<string, import('./harness-utils.mjs').NodeExampleSpec>} */
+export const EXAMPLES = await loadExampleChecks('node');
 
-const exitZero = () => ({
-  name: 'exit code 0',
-  test: (ctx) => ({
-    ok: ctx.exitCode === 0 && !ctx.timedOut,
-    detail: ctx.timedOut ? 'timed out' : `exit ${ctx.exitCode}`,
-  }),
-});
-
-const stdoutMatches = (re, name = `stdout matches ${re}`) => ({
-  name,
-  test: (ctx) => ({ ok: re.test(ctx.stdout) }),
-});
-
-const sessionFilesContain = (needle, name) => ({
-  name: name ?? `a session transcript contains ${needle}`,
-  test: async (ctx) => {
-    for (const file of ctx.sessionFiles.filter((f) => f.endsWith('.jsonl'))) {
-      if ((await readFile(file, 'utf8')).includes(needle)) return { ok: true };
-    }
-    return { ok: false, detail: `${ctx.sessionFiles.length} session files` };
-  },
-});
-
-const minSessions = (count) => ({
-  name: `at least ${count} session(s) saved`,
-  test: (ctx) => {
-    const n = ctx.sessionFiles.filter((f) =>
-      f.endsWith('.settings.json')
-    ).length;
-    return { ok: n >= count, detail: `${n} session(s)` };
-  },
-});
-
-const segmentAfter = (marker, ctx) => {
-  const index = ctx.stdout.indexOf(marker);
-  return index === -1 ? '' : ctx.stdout.slice(index + marker.length);
-};
-
-const custom = (name, test) => ({ name, test });
-
-// ---------------------------------------------------------------------------
-// Example plan. A chain runs its steps in order in one scratch directory.
-
-/** @type {Record<string, {args?: (state) => string[], timeoutSec?: number, daemon?: boolean, mcp?: boolean, optIn?: boolean, checks: object[]}>} */
-export const EXAMPLES = {
-  run: {
-    checks: [
-      exitZero(),
-      custom('answers 2 + 2 = 4', (ctx) => {
-        const answer = ctx.stdout.split('\nmessages: ')[0];
-        return { ok: containsAnyWord(answer, ['4', 'four']) };
-      }),
-      stdoutMatches(/messages: \d+/),
-    ],
-  },
-  'abort-session-stream': {
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /Stopped by AbortController/,
-        'the abort signal stopped the stream'
-      ),
-    ],
-  },
-  'ask-user-elicitation': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/^\[asked\] .+/m, 'Droid asked a question'),
-      stdoutMatches(/^\[options\] .+/m),
-    ],
-  },
-  'compact-session': {
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /messages removed: +[1-9]\d*/,
-        'compaction removed messages'
-      ),
-      custom('compacted session recalls one, two, three', (ctx) => {
-        const answer = segmentAfter('continued:', ctx);
-        return {
-          ok:
-            containsAnyWord(answer, ['1', 'one']) &&
-            containsAnyWord(answer, ['2', 'two']) &&
-            containsAnyWord(answer, ['3', 'three']),
-        };
-      }),
-      stdoutMatches(
-        new RegExp(`compacted session: ${UUID}`),
-        'reports the compacted session'
-      ),
-    ],
-  },
-  'custom-model-editing': {
-    daemon: true,
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /^Found \d+ personal custom models\.$/m,
-        'reads the custom-model snapshot'
-      ),
-    ],
-  },
-  'custom-system-prompt': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/todos\.js|src\//, 'cites a file of the fixture project'),
-    ],
-  },
-  'daemon-session': {
-    daemon: true,
-    checks: [
-      exitZero(),
-      stdoutMatches(/todo/i, 'summarizes the fixture project'),
-      minSessions(1),
-    ],
-  },
-  'document-input': {
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /2\.4\.0|document input|ready/i,
-        'summary mentions the document'
-      ),
-    ],
-  },
-  'enter-spec-mode': {
-    timeoutSec: 420,
-    checks: [
-      exitZero(),
-      custom('file contains hello', (ctx) => ({
-        ok: /^\s*"?hello"?\s*$/im.test(
-          ctx.stdout.trim().split('\n').pop() ?? ''
-        ),
-      })),
-      sessionFilesContain(
-        'ExitSpecMode',
-        'Droid proposed a spec (ExitSpecMode)'
-      ),
-    ],
-  },
-  'external-mcp': {
-    mcp: true,
-    checks: [
-      exitZero(),
-      stdoutMatches(/harness_echo/, 'lists harness_echo'),
-      stdoutMatches(/harness_add/, 'lists harness_add'),
-      custom('MCP server received the bearer token', (ctx) => ({
-        ok:
-          ctx.mcpStats.authorized > 0 &&
-          ctx.mcpStats.methods.includes('tools/list'),
-        detail: JSON.stringify({
-          ...ctx.mcpStats,
-          methods: [...new Set(ctx.mcpStats.methods)],
-        }),
-      })),
-    ],
-  },
-  'fork-session': {
-    checks: [
-      exitZero(),
-      custom('fork recalls mango sunrise', (ctx) => ({
-        ok: /mango sunrise/i.test(segmentAfter('fork recalls:', ctx)),
-      })),
-      custom('fork has a new ID', (ctx) => {
-        const a = /original session: (\S+)/.exec(ctx.stdout)?.[1];
-        const b = /forked session:\s+(\S+)/.exec(ctx.stdout)?.[1];
-        return { ok: Boolean(a && b && a !== b) };
-      }),
-    ],
-  },
-  'hook-execution': {
-    timeoutSec: 300,
-    checks: [
-      exitZero(),
-      stdoutMatches(/\[hook started\] PreToolUse: echo hook-from-sdk-example/),
-      stdoutMatches(
-        /\[hook \w+\] exit code 0: hook-from-sdk-example/,
-        'hook completed with its output'
-      ),
-    ],
-  },
-  'image-attachment': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/purple|violet/i, 'names the color'),
-      stdoutMatches(/square/i, 'names the shape'),
-    ],
-  },
-  'init-metadata': {
-    checks: [
-      exitZero(),
-      stdoutMatches(new RegExp(`session:\\s+${UUID}`)),
-      stdoutMatches(/model:\s+(?!undefined)\S+/, 'reports a model'),
-      custom('cwd is the project directory', (ctx) => ({
-        ok: ctx.stdout.includes(`cwd:              ${ctx.project}`),
-      })),
-    ],
-  },
-  'interrupt-session': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/Turn was interrupted\./, 'the turn was interrupted'),
-      stdoutMatches(/^next turn: .*ready/im, 'the session works after it'),
-    ],
-  },
-  'model-discovery': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/status: available/, 'lists an available model'),
-    ],
-  },
-  'model-selection': {
-    args: (state) => [state.modelId ?? 'missing-model-id'],
-    checks: [
-      exitZero(),
-      custom('uses the model from model-discovery', (ctx) => ({
-        ok:
-          Boolean(ctx.state.modelId) &&
-          ctx.stdout.includes(`model: ${ctx.state.modelId}`),
-        detail: ctx.state.modelId,
-      })),
-      custom('session settings record the model', async (ctx) => {
-        for (const file of ctx.sessionFiles.filter((f) =>
-          f.endsWith('.settings.json')
-        )) {
-          const settings = JSON.parse(await readFile(file, 'utf8'));
-          if (settings.model === ctx.state.modelId) return { ok: true };
-        }
-        return { ok: false };
-      }),
-    ],
-  },
-  'multi-turn-session': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/todo/i, 'describes the fixture project'),
-    ],
-  },
-  observability: {
-    checks: [exitZero(), stdoutMatches(/^\[assistant\] \S/m)],
-  },
-  'partial-stream': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/\[result\] success/),
-      stdoutMatches(/todo/i, 'explains the fixture project'),
-    ],
-  },
-  'permission-handler': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/Hello, World!/, 'file has the expected text'),
-    ],
-  },
-  'rename-session': {
-    checks: [
-      exitZero(),
-      stdoutMatches(new RegExp(`renamed session: ${UUID}`)),
-      stdoutMatches(/^saved title: +Quarterly report analysis$/m),
-    ],
-  },
-  'list-sessions': {
-    checks: [
-      exitZero(),
-      custom('lists the renamed session with its new title', (ctx) => ({
-        ok:
-          Boolean(ctx.state.renamedId) &&
-          ctx.stdout.includes(
-            `${ctx.state.renamedId}: Quarterly report analysis`
-          ),
-        detail: ctx.state.renamedId,
-      })),
-    ],
-  },
-  'result-metadata': {
-    checks: [
-      exitZero(),
-      stdoutMatches(new RegExp(`session:  ${UUID}`)),
-      stdoutMatches(/success:  true/),
-      stdoutMatches(/turns:    [1-9]/),
-    ],
-  },
-  'rest-api': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/^Computers \(\d+\):$/m, 'listed Computers'),
-      stdoutMatches(/^Recent sessions \(\d+\):$/m, 'listed sessions'),
-    ],
-  },
-  'resume-session': {
-    args: (state) => [state.savedId ?? 'missing-session-id'],
-    checks: [
-      exitZero(),
-      custom('resumes in the original cwd', (ctx) => ({
-        ok: ctx.stdout.includes(`cwd: ${ctx.project}`),
-      })),
-      custom('the saved transcript grew', async (ctx) => {
-        const file = ctx.sessionFiles.find((f) =>
-          f.endsWith(`${ctx.state.savedId}.jsonl`)
-        );
-        if (!file) return { ok: false, detail: 'transcript not found' };
-        const lines = (await readFile(file, 'utf8'))
-          .split('\n')
-          .filter(Boolean).length;
-        return {
-          ok: lines > (ctx.state.savedLines ?? Infinity),
-          detail: `${ctx.state.savedLines} -> ${lines} lines`,
-        };
-      }),
-    ],
-  },
-  'rewind-session': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/rewind would restore \d+ file\(s\) and delete \d+/),
-      custom(
-        'the rewound session recalls mango sunrise, not cobalt harbor',
-        (ctx) => {
-          const s = segmentAfter('rewound into session:', ctx)
-            .split('\n')
-            .slice(1)
-            .join('\n');
-          return {
-            ok: /mango sunrise/i.test(s) && !/cobalt harbor/i.test(s),
-            detail: s.trim().slice(0, 160),
-          };
-        }
-      ),
-    ],
-  },
-  'sdk-mcp-tool': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/\[tool call\] .*favorite_number/),
-      stdoutMatches(/\b42\b/, 'answer uses the tool result'),
-    ],
-  },
-  'session-settings': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/created with: .+, auto, low$/m),
-      stdoutMatches(/updated to {2}: .+, auto, high$/m),
-      stdoutMatches(/entered Spec: .+, spec, /m),
-      stdoutMatches(/exited Spec : .+, auto, /m),
-    ],
-  },
-  'session-stream': {
-    checks: [exitZero(), stdoutMatches(/\S/)],
-  },
-  skills: {
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /^release-notes \(project\): enabled$/m,
-        'lists the project skill'
-      ),
-    ],
-  },
-  'spec-mode-new-session': {
-    timeoutSec: 420,
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /^handed off: +true$/m,
-        'the planning turn ended with spec_handoff'
-      ),
-      stdoutMatches(/Hello from Droid/, 'file has the expected text'),
-      minSessions(2),
-    ],
-  },
-  'spec-mode-same-session': {
-    timeoutSec: 420,
-    checks: [
-      exitZero(),
-      stdoutMatches(/^handed off: +false$/m, 'no handoff'),
-      stdoutMatches(/Hello from Droid/, 'file has the expected text'),
-      sessionFilesContain(
-        'ExitSpecMode',
-        'Droid proposed a spec (ExitSpecMode)'
-      ),
-    ],
-  },
-  'structured-output': {
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        /^- line \d+ \[(low|medium|high)\] \S/m,
-        'prints a validated finding'
-      ),
-    ],
-  },
-  'tool-controls': {
-    checks: [
-      exitZero(),
-      stdoutMatches(/^Execute: false$/m, 'Execute is disabled'),
-      stdoutMatches(/^Read: true$/m),
-    ],
-  },
-  mission: {
-    optIn: true,
-    timeoutSec: 1800,
-    checks: [
-      exitZero(),
-      stdoutMatches(/\[worker started\]/),
-      stdoutMatches(/\[result\] success/),
-      custom('CONTRIBUTING.md exists', (ctx) => ({
-        ok: existsSync(join(ctx.project, 'CONTRIBUTING.md')),
-      })),
-    ],
-  },
-  'non-blocking-ask-user': {
-    optIn: true,
-    daemon: true,
-    timeoutSec: 600,
-    checks: [
-      exitZero(),
-      stdoutMatches(/^\[asked, non-blocking\] .+/m, 'held a non-blocking set'),
-      stdoutMatches(/^\[recorded\] \S+/m, 'the answers were recorded'),
-    ],
-  },
-  'start-workstream': {
-    optIn: true,
-    daemon: true,
-    timeoutSec: 600,
-    args: () => ['Reply with one short sentence. Start no agents.'],
-    checks: [
-      exitZero(),
-      stdoutMatches(
-        new RegExp(`^Workstream ${UUID} started\\.$`, 'm'),
-        'the workstream started'
-      ),
-      stdoutMatches(/keeps running in the daemon\.$/m),
-    ],
-  },
-};
-
-/** Steps whose output a later step needs. `after` runs after a step passes or fails. */
-const CHAINS = [
-  {
-    steps: ['model-discovery', 'model-selection'],
-    after: {
-      'model-discovery': (ctx, state) => {
-        const available = [
-          ...ctx.stdout.matchAll(/\(([^()\s]+)\)\n {2}status: available/g),
-        ].map((m) => m[1]);
-        state.modelId =
-          available.find((id) => /haiku|mini|flash/i.test(id)) ?? available[0];
-      },
-    },
-  },
-  {
-    steps: ['rename-session', 'list-sessions'],
-    after: {
-      'rename-session': (ctx, state) => {
-        state.renamedId = new RegExp(`renamed session: (${UUID})`).exec(
-          ctx.stdout
-        )?.[1];
-      },
-    },
-  },
-  {
-    steps: ['result-metadata', 'resume-session'],
-    after: {
-      'result-metadata': async (ctx, state) => {
-        state.savedId = new RegExp(`session:  (${UUID})`).exec(ctx.stdout)?.[1];
-        const file = ctx.sessionFiles.find((f) =>
-          f.endsWith(`${state.savedId}.jsonl`)
-        );
-        state.savedLines = file
-          ? (await readFile(file, 'utf8')).split('\n').filter(Boolean).length
-          : undefined;
-      },
-    },
-  },
-];
+const CHAINS = chainsOf(EXAMPLES);
 
 // ---------------------------------------------------------------------------
 // CLI options
@@ -607,28 +136,22 @@ export function planChains(opts) {
     return !EXAMPLES[name].optIn || opts.include.includes(name);
   };
   const chains = [];
-  const chained = new Set(CHAINS.flatMap((c) => c.steps));
-  for (const chain of CHAINS) {
-    const last = chain.steps.findLastIndex(wanted);
-    if (last === -1) continue;
+  for (const steps of CHAINS) {
     // A wanted step also pulls in the earlier steps that it depends on.
-    const skipped = chain.steps
-      .slice(0, last + 1)
-      .find((name) => opts.skip.includes(name));
-    if (skipped) {
-      throw new Error(
-        `${chain.steps[last]} requires ${skipped}, but --skip excludes it`
-      );
+    const needed = new Set();
+    for (const name of steps.filter(wanted)) {
+      for (let step = name; step; step = EXAMPLES[step].needs) {
+        if (opts.skip.includes(step)) {
+          throw new Error(`${name} requires ${step}, but --skip excludes it`);
+        }
+        needed.add(step);
+      }
     }
+    if (needed.size === 0) continue;
     chains.push({
-      steps: chain.steps.slice(0, last + 1),
-      after: chain.after,
-      reported: chain.steps.slice(0, last + 1).filter(wanted),
+      steps: steps.filter((name) => needed.has(name)),
+      reported: steps.filter(wanted),
     });
-  }
-  for (const name of Object.keys(EXAMPLES)) {
-    if (!chained.has(name) && wanted(name))
-      chains.push({ steps: [name], after: {}, reported: [name] });
   }
   if (chains.length === 0) throw new Error('No examples selected.');
   return chains;
@@ -654,7 +177,11 @@ async function walk(dir) {
 }
 
 async function sessionSnapshot(home) {
-  const files = await walk(join(home, '.factory', 'sessions'));
+  // A development build of Droid keeps its sessions under .factory-dev.
+  const files = [
+    ...(await walk(join(home, '.factory', 'sessions'))),
+    ...(await walk(join(home, '.factory-dev', 'sessions'))),
+  ];
   let credits = 0;
   for (const file of files.filter((f) => f.endsWith('.settings.json'))) {
     try {
@@ -794,7 +321,7 @@ export async function runChain(chain, runIndex, opts, outDir) {
     try {
       // Keep tsx's IPC socket path below the macOS length limit.
       tmp = await realpath(await mkdtemp(join(tmpdir(), 'dse-')));
-      const env = childEnv({ HOME: home, TMPDIR: tmp }, opts);
+      const env = childEnv({ HOME: home, TMPDIR: tmp, ...spec.env }, opts);
       if (spec.daemon) {
         const port = await freePort();
         const daemon = spawn(opts.droid, ['daemon', '--port', String(port)], {
@@ -830,9 +357,11 @@ export async function runChain(chain, runIndex, opts, outDir) {
       const after = await sessionSnapshot(home);
 
       const ctx = {
-        ...proc,
+        stdout: proc.stdout,
+        stderr: proc.stderr,
+        exitCode: proc.exitCode,
+        timedOut: proc.timedOut,
         project,
-        home,
         state,
         sessionFiles: after.files,
         mcpStats: mcp?.stats,
@@ -844,6 +373,7 @@ export async function runChain(chain, runIndex, opts, outDir) {
             name: check.name,
             ok: Boolean(outcome.ok),
             detail: outcome.detail,
+            outcome: outcome.outcome,
           });
         } catch (error) {
           checks.push({
@@ -853,7 +383,7 @@ export async function runChain(chain, runIndex, opts, outDir) {
           });
         }
       }
-      await chain.after[name]?.(ctx, state);
+      Object.assign(state, await spec.provides?.(ctx));
     } catch (error) {
       checks.push({
         name: 'example execution',
@@ -959,6 +489,11 @@ export function summarize(results) {
   )) {
     const failed = runs.filter((r) => !r.ok);
     const failures = new Map();
+    const outcomes = new Map();
+    for (const r of runs) {
+      for (const c of r.checks.filter((c) => c.ok && c.outcome))
+        outcomes.set(c.outcome, (outcomes.get(c.outcome) ?? 0) + 1);
+    }
     for (const r of failed) {
       for (const c of r.checks.filter((c) => !c.ok))
         failures.set(c.name, (failures.get(c.name) ?? 0) + 1);
@@ -974,6 +509,7 @@ export function summarize(results) {
       meanTotalCredits:
         runs.reduce((s, r) => s + r.totalCredits, 0) / runs.length,
       failures: [...failures].map(([name, n]) => `${name} (${n})`).join('; '),
+      outcomes: [...outcomes].map(([name, n]) => `${name} (${n})`).join('; '),
     });
   }
   return rows;
@@ -993,12 +529,12 @@ export function markdown(rows, meta) {
     '',
     'Pass and exit counts describe the final attempt. Total time and credits include retries.',
     '',
-    '| Example | Pass | Retried | Exit 0 | Median final time (s) | Median total time (s) | Mean total credits | Failed checks |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Example | Pass | Retried | Exit 0 | Median final time (s) | Median total time (s) | Mean total credits | Outcome | Failed checks |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
   for (const r of rows) {
     lines.push(
-      `| ${r.example} | ${r.passed}/${r.runs} | ${r.retried} | ${r.exitOk}/${r.runs} | ${r.medianSec.toFixed(1)} | ${r.medianTotalSec.toFixed(1)} | ${Math.round(r.meanTotalCredits)} | ${r.failures || ''} |`
+      `| ${r.example} | ${r.passed}/${r.runs} | ${r.retried} | ${r.exitOk}/${r.runs} | ${r.medianSec.toFixed(1)} | ${r.medianTotalSec.toFixed(1)} | ${Math.round(r.meanTotalCredits)} | ${r.outcomes || ''} | ${r.failures || ''} |`
     );
   }
   return lines.join('\n') + '\n';
