@@ -9,6 +9,8 @@
  *     npx tsx examples/node/external-mcp.ts
  */
 
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { createSession } from '@factory/droid-sdk/node';
 
 const url = process.env.MCP_SERVER_URL;
@@ -30,9 +32,20 @@ const session = await createSession({
   ],
 });
 
-try {
+async function listExternalTools() {
   const tools = await session.listMcpTools();
-  const externalTools = tools.filter((item) => item.serverName === 'external');
+  return tools.filter((item) => item.serverName === 'external');
+}
+
+try {
+  // The session opens while its MCP servers are still connecting, and
+  // listMcpTools() returns only the tools of servers that have connected.
+  const deadline = Date.now() + 30_000;
+  let externalTools = await listExternalTools();
+  while (externalTools.length === 0 && Date.now() < deadline) {
+    await sleep(250);
+    externalTools = await listExternalTools();
+  }
 
   if (externalTools.length === 0) {
     throw new Error(

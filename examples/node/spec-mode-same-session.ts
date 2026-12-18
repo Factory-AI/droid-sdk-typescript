@@ -4,13 +4,9 @@
  * Approving the spec with `ProceedOnce` keeps implementation in the session
  * that planned it. The example prints its session id and reports that no
  * handoff occurred, which is what distinguishes its output from
- * spec-mode-new-session.ts.
- *
- * A handoff would announce itself on the notification envelope: `params.sessionId`
- * on incoming notifications would stop matching `session.id`. The typed message
- * stream carries no session id per message, so the example subscribes with
- * `session.onNotification()` and validates each envelope with
- * `SessionNotificationSchema`.
+ * spec-mode-new-session.ts. A handoff would end the planning turn with the
+ * reason `spec_handoff`, which the example reads from
+ * `session.onNotification()`.
  *
  * Usage:
  *   npx tsx examples/node/spec-mode-same-session.ts
@@ -21,11 +17,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  AgentTurnCompletionReason,
   type ClientPermissionHandler,
   DroidInteractionMode,
   DroidMessageType,
   ReasoningEffort,
-  SessionNotificationSchema,
+  SessionNotificationType,
   type ToolConfirmationDetails,
   ToolConfirmationOutcome,
   ToolConfirmationType,
@@ -61,7 +58,7 @@ function writesOnlyOutputFile(details: ToolConfirmationDetails): boolean {
   }
 }
 
-let handoffSessionId: string | null = null;
+let handedOff = false;
 
 const handlePermissionRequest: ClientPermissionHandler = ({
   toolUses,
@@ -99,16 +96,12 @@ try {
     permissionHandler: handlePermissionRequest,
   });
 
-  // The typed message stream carries no per-message session id, and the
-  // precise handoff signal the SDK uses internally is not part of the public
-  // surface, so a foreign envelope session id is the available proxy. It is
-  // only a proxy: any notification scoped to another session also trips it.
   const unsubscribe = session.onNotification((notification) => {
-    const parsed = SessionNotificationSchema.safeParse(notification);
-    if (!parsed.success) return;
-    const envelopeSessionId = parsed.data.params.sessionId;
-    if (envelopeSessionId !== undefined && envelopeSessionId !== session.id) {
-      handoffSessionId = envelopeSessionId;
+    if (
+      notification.type === SessionNotificationType.AGENT_TURN_COMPLETED &&
+      notification.reason === AgentTurnCompletionReason.SpecHandoff
+    ) {
+      handedOff = true;
     }
   });
 
@@ -129,22 +122,15 @@ try {
     await session.close();
   }
 
-  console.log(`planning session:       ${session.id}`);
-  console.log(
-    `implementing session:   ${handoffSessionId ?? '<same session>'}`
-  );
+  console.log(`planning session: ${session.id}`);
+  console.log(`handed off:       ${handedOff}`);
   console.log(await readFile(outputPath, 'utf8'));
 } finally {
   await rm(tempDir, { recursive: true, force: true });
 }
 
-// A foreign session id is only a proxy for a handoff, so warn rather than
-// fail: it may mean `ProceedOnce` handed implementation off, or merely that
-// some unrelated session-scoped notification arrived during the run.
-if (handoffSessionId !== null) {
-  console.warn(
-    `Observed a notification scoped to a different session (${String(handoffSessionId)}). ` +
-      'That may mean implementation was handed off, or that unrelated ' +
-      'session-scoped activity occurred during this run.'
+if (handedOff) {
+  throw new Error(
+    'Spec approval with ProceedOnce handed off to a new session.'
   );
 }

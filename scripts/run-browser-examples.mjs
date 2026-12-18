@@ -9,6 +9,8 @@
  *   npm install --no-save playwright@1
  *   npx playwright install chromium
  *   FACTORY_API_KEY=... node scripts/run-browser-examples.mjs [--out <dir>]
+ *
+ * Pass --keep-env to keep inherited FACTORY_* and DROID_* variables.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -16,39 +18,20 @@ import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { childEnv, freePort, killTree, waitForPort } from './harness-utils.mjs';
+import {
+  childEnv,
+  freePort,
+  killTree,
+  loadExampleChecks,
+  waitForPort,
+} from './harness-utils.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
-/** Checks run against the text of the page's #output element. */
-const EXAMPLES = [
-  {
-    name: 'daemon-session',
-    expect: [
-      /Approved the echo command\./,
-      /hello from the browser example/,
-      /Turn completed\./,
-    ],
-  },
-  {
-    name: 'daemon-multi-session',
-    expect: [/Both sessions were created successfully\./],
-  },
-  {
-    name: 'daemon-lifecycle',
-    expect: [
-      /forked session/,
-      /compacted session/,
-      /rewound session/,
-      /Lifecycle operations completed\./,
-    ],
-  },
-  {
-    name: 'list-sessions',
-    // Runs last, so it sees the sessions that the other examples created.
-    expect: [/sessions found\n[1-9]\d*/],
-  },
-];
+// The default export of example-checks/browser/<name>.mjs holds the checks for
+// examples/browser/<name>.ts. The examples run in name order against one
+// daemon and home, so list-sessions lists the sessions the earlier ones made.
+const EXAMPLES = await loadExampleChecks('browser');
 
 const apiKey = process.env.FACTORY_API_KEY;
 if (!apiKey) throw new Error('Set FACTORY_API_KEY.');
@@ -81,7 +64,10 @@ await writeFile(
 );
 spawnSync('git', ['init', '-q'], { cwd: project });
 
-const env = childEnv({ HOME: home });
+const env = childEnv(
+  { HOME: home },
+  { keepEnv: process.argv.includes('--keep-env') }
+);
 const daemonPort = await freePort();
 const webPort = await freePort();
 const children = [
@@ -115,7 +101,7 @@ try {
   ]);
   const browser = await chromium.launch();
   try {
-    for (const example of EXAMPLES) {
+    for (const [name, { checks }] of Object.entries(EXAMPLES)) {
       const page = await browser.newPage();
       const pageErrors = [];
       page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -125,7 +111,7 @@ try {
       await page.fill('#cwd', project);
 
       const started = Date.now();
-      const selector = `button[data-example="${example.name}"]`;
+      const selector = `button[data-example="${name}"]`;
       // The page disables the buttons inside the click handler and enables
       // them again when the example settles.
       await page.click(selector);
@@ -143,7 +129,7 @@ try {
           timedOut = true;
         });
       await page.screenshot({
-        path: join(out, `${example.name}.png`),
+        path: join(out, `${name}.png`),
         fullPage: true,
       });
 
@@ -152,21 +138,18 @@ try {
       const failed = [
         ...(timedOut ? ['timed out'] : []),
         ...(error ? [`page error: ${error.split('\n')[0]}`] : []),
-        ...example.expect
-          .filter((re) => !re.test(output))
-          .map((re) => `output lacks ${re}`),
       ];
+      for (const check of checks) {
+        if (!(await check.test({ stdout: output })).ok) failed.push(check.name);
+      }
       results.push({
-        example: example.name,
+        example: name,
         ok: failed.length === 0,
         seconds: (Date.now() - started) / 1000,
         failed,
         pageErrors,
       });
-      await writeFile(
-        join(out, `${example.name}.output.txt`),
-        `${output}\n\n${error}`
-      );
+      await writeFile(join(out, `${name}.output.txt`), `${output}\n\n${error}`);
       await page.close();
     }
   } finally {
@@ -193,4 +176,6 @@ await writeFile(
 );
 console.log(`Logs: ${out}\n\n${report}`);
 process.exitCode =
-  results.length === EXAMPLES.length && results.every((r) => r.ok) ? 0 : 1;
+  results.length === Object.keys(EXAMPLES).length && results.every((r) => r.ok)
+    ? 0
+    : 1;

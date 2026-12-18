@@ -1,9 +1,9 @@
 /**
  * Forks, compacts, and rewinds a daemon session.
  *
- * Daemon operations return a session ID. The source session stays usable,
- * and a successor with a new ID must be resumed explicitly. Current Droid
- * compacts in place. Use handoff() to create a new session with a summary.
+ * Fork and rewind return the new session attached, and leave the source
+ * attached and usable, so the example closes every handle. Compaction stays
+ * in the source session. Use handoff() to create a new session with a summary.
  *
  * Bundle this file with `platform: 'browser'`, serve it with index.html, and
  * click "Run lifecycle operations".
@@ -12,7 +12,7 @@
 import {
   connectToDaemon,
   DroidMessageType,
-  type ConnectedDroidSession,
+  type DroidSession,
 } from '@factory/droid-sdk';
 
 import { readConfig, report, requireConfigValue } from './config.js';
@@ -28,10 +28,7 @@ const droid = await connectToDaemon({
   auth: { apiKey },
 });
 
-async function send(
-  session: ConnectedDroidSession,
-  prompt: string
-): Promise<string> {
+async function send(session: DroidSession, prompt: string): Promise<string> {
   let messageId: string | undefined;
   let sawAssistantText = false;
 
@@ -62,7 +59,7 @@ async function send(
   return messageId;
 }
 
-const sessions: ConnectedDroidSession[] = [];
+const sessions: DroidSession[] = [];
 
 try {
   const source = await droid.sessions.create({ cwd });
@@ -75,25 +72,19 @@ try {
     'Now forget it and remember: cobalt harbor'
   );
 
-  const { newSessionId: forkedId } = await source.fork();
-  const forked = await droid.sessions.resume(forkedId);
+  const forked = await source.fork();
   sessions.push(forked);
   report('forked session', forked.id);
 
-  const { newSessionId: compactedId } = await source.compact();
-  if (compactedId !== source.id) {
-    throw new Error('Expected compact() to keep the source session ID.');
-  }
-  // One ConnectedDroid allows one handle per session ID, so do not resume it.
-  report('compacted session', `${source.id} (in place)`);
+  const { removedCount } = await source.compact();
+  report('compacted session', `${source.id} (${removedCount} removed)`);
 
-  const { newSessionId: rewoundId } = await source.rewind({
+  const { session: rewound } = await source.rewind({
     messageId: secondTurn,
     filesToRestore: [],
     filesToDelete: [],
     forkTitle: 'Before the second phrase',
   });
-  const rewound = await droid.sessions.resume(rewoundId);
   sessions.push(rewound);
   report('rewound session', rewound.id);
 

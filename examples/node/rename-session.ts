@@ -35,8 +35,10 @@ try {
   await session.close();
 }
 
-// listSessions() reads the session files on disk, so it shows the saved title.
-const saved = (await listSessions({ cwd })).find((s) => s.id === id);
+// listSessions() asks droid, so it shows the saved title. The new session is
+// the most recent one in this directory, so the first page holds it.
+const { sessions } = await listSessions({ filter: { cwd } });
+const saved = sessions.find((s) => s.id === id);
 if (saved?.title !== title) {
   throw new Error(`Expected title "${title}", got "${String(saved?.title)}".`);
 }

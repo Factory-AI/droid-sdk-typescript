@@ -21,7 +21,7 @@ const droid = await connectToDaemon({
 });
 
 try {
-  const sessions = await droid.sessions.list({ limit: 10 });
+  const { sessions } = await droid.sessions.list({ limit: 10 });
   report('sessions found', sessions.length);
 
   if (sessions.length === 0) {
