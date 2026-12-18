@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { childEnv } from './harness-utils.mjs';
+import { chainsOf, childEnv, loadExampleChecks } from './harness-utils.mjs';
 import {
   EXAMPLES,
   markdown,
@@ -271,4 +271,78 @@ test('daemon startup failures enter the report and retry path', async (t) => {
     );
   }
   assert.equal(summarize([failed])[0].passed, 0);
+});
+
+test('every example has a checks module, and every checks module an example', async () => {
+  const examples = (
+    await readdir(new URL('../examples/node/', import.meta.url))
+  )
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => file.slice(0, -'.ts'.length));
+  assert.deepEqual(Object.keys(EXAMPLES), examples.sort());
+  const launcher = await readFile(
+    new URL('../examples/browser/index.html', import.meta.url),
+    'utf8'
+  );
+  assert.deepEqual(
+    Object.keys(await loadExampleChecks('browser')),
+    [...launcher.matchAll(/data-example="([\w-]+)"/g)].map((m) => m[1]).sort()
+  );
+});
+
+test('checks modules load in name order, and none may set a key this harness does not know', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sdk-checks-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await assert.rejects(loadExampleChecks('node', dir), /No checks modules in /);
+  const checks = 'checks: [{ name: "passes", test: () => ({ ok: true }) }]';
+  for (const name of ['known', 'known-too']) {
+    await writeFile(
+      join(dir, `${name}.mjs`),
+      `export default { ${checks} };\n`
+    );
+  }
+  await writeFile(join(dir, 'notes.txt'), 'not a module\n');
+  assert.deepEqual(Object.keys(await loadExampleChecks('browser', dir)), [
+    'known',
+    'known-too',
+  ]);
+  await writeFile(
+    join(dir, 'newer.mjs'),
+    `export default { ${checks}, daemon: true };\n`
+  );
+  await assert.rejects(
+    loadExampleChecks('browser', dir),
+    /newer: this harness does not know daemon/
+  );
+  assert.equal((await loadExampleChecks('node', dir)).newer.daemon, true);
+  await writeFile(join(dir, 'empty.mjs'), 'export default { checks: [] };\n');
+  await assert.rejects(
+    loadExampleChecks('node', dir),
+    /empty: the default export needs at least one check/
+  );
+});
+
+test('an example runs after the one it needs', () => {
+  assert.deepEqual(
+    chainsOf({ b: {}, c: { needs: 'a' }, a: {}, d: { needs: 'c' } }),
+    [['a', 'c', 'd'], ['b']]
+  );
+  assert.throws(() => chainsOf({ a: { needs: 'gone' } }), /No run order for a/);
+  assert.throws(
+    () => chainsOf({ a: { needs: 'b' }, b: { needs: 'a' } }),
+    /No run order for a, b/
+  );
+});
+
+test('the report names the outcome that a passing check reports', () => {
+  const run = {
+    ...result('run-settings', true, 1, 1000),
+    attempts: 1,
+    totalCredits: 1,
+    totalDurationMs: 1000,
+    checks: [{ name: 'replied or refused', ok: true, outcome: 'refused' }],
+  };
+  const rows = summarize([run, run]);
+  assert.equal(rows[0].outcomes, 'refused (2)');
+  assert.match(markdown(rows, {}), /\| refused \(2\) \| {2}\|\n$/);
 });
