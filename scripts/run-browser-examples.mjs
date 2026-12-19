@@ -3,10 +3,9 @@
  *
  * Starts `droid daemon` with a fresh HOME, serves the examples with
  * scripts/serve-browser-example.mjs, fills in the launcher page, clicks each
- * example, and checks the page output. Playwright is not a dependency of this
- * repository; install it before you run this script:
+ * example, and checks the page output. Playwright comes with `npm ci`. Its
+ * browser does not, so install that once before you run this script:
  *
- *   npm install --no-save playwright@1
  *   npx playwright install chromium
  *   FACTORY_API_KEY=... node scripts/run-browser-examples.mjs [--out <dir>]
  *
@@ -18,6 +17,9 @@ import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { chromium } from 'playwright';
+
 import {
   childEnv,
   freePort,
@@ -43,15 +45,6 @@ const outDir =
     : process.argv[outIndex + 1];
 await mkdir(outDir, { recursive: true });
 const out = await realpath(outDir);
-
-let chromium;
-try {
-  ({ chromium } = await import('playwright'));
-} catch {
-  throw new Error(
-    'Install Playwright first: npm install --no-save playwright@1 && npx playwright install chromium'
-  );
-}
 
 const scratch = await realpath(await mkdtemp(join(out, 'scratch-')));
 const home = join(scratch, 'home');
