@@ -49,6 +49,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { connectToDaemon } from '@factory/droid-sdk/node';
+
 import { startMcpTestServer } from './mcp-test-server.mjs';
 import {
   chainsOf,
@@ -297,6 +299,29 @@ async function createFixtureProject(project) {
 // ---------------------------------------------------------------------------
 // Chain execution
 
+/**
+ * Archives every workstream the daemon at `url` has recorded. A workstream
+ * outlives the example that started it but not the daemon, which the harness
+ * stops next, so it would stay listed for the account with nothing left to
+ * run it. An archive covers one session, so each member gets its own call,
+ * and it is forced because an example may leave its workstream working.
+ */
+async function archiveWorkstreams(url, apiKey) {
+  const droid = await connectToDaemon({ url, auth: { apiKey } });
+  try {
+    const workstreams = await droid.unstable.workstreams.list({
+      includeArchived: true,
+    });
+    for (const session of workstreams.flatMap((ws) => [...ws.agents, ws])) {
+      if (!session.archivedTime) {
+        await droid.sessions.archive(session.id, { force: true });
+      }
+    }
+  } finally {
+    droid.disconnect();
+  }
+}
+
 export async function runChain(chain, runIndex, opts, outDir) {
   const scratch = await realpath(
     await mkdtemp(join(outDir, `${chain.steps.join('+')}-${runIndex}-`))
@@ -334,6 +359,9 @@ export async function runChain(chain, runIndex, opts, outDir) {
         await waitForPort(port, 30_000, daemon);
         env.DROID_DAEMON_URL = `ws://127.0.0.1:${port}`;
         env.DROID_SESSION_CWD = project;
+        helpers.push(() =>
+          archiveWorkstreams(env.DROID_DAEMON_URL, env.FACTORY_API_KEY)
+        );
       }
       if (spec.mcp) {
         const token = `harness-${Math.random().toString(36).slice(2)}`;
